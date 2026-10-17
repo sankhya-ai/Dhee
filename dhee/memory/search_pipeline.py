@@ -33,6 +33,10 @@ from dhee.vector_stores.base import MemoryResult
 
 logger = logging.getLogger(__name__)
 
+#: How far below the best similarity a memory may sit and still get its
+#: quality boost (cosine similarity; see the candidate loop).
+QUALITY_BOOST_MARGIN = 0.05
+
 
 class SearchPipeline:
     """Handles the full memory search path: vector search, boosting, reranking, evidence."""
@@ -317,6 +321,14 @@ class SearchPipeline:
         echo_processor = self._echo_processor_fn()
         knowledge_graph = self._knowledge_graph_fn()
 
+        # A quality boost (a canonical preference, a durable rule) settles ties
+        # among memories about as relevant as the best match; it may not lift a
+        # clearly worse match over a clearly better one. Penalties always apply.
+        best_similarity = max(
+            (float(vr_by_id[mid].score) for mid in candidate_ids if mid in vr_by_id),
+            default=0.0,
+        )
+
         for memory_id in candidate_ids:
             memory = memories_bulk.get(memory_id)
             if not memory:
@@ -372,6 +384,8 @@ class SearchPipeline:
 
             combined *= self._scope_resolver.get_scope_weight(scope)
             quality_multiplier = float(quality.search_multiplier or 1.0)
+            if quality_multiplier > 1.0 and similarity < best_similarity - QUALITY_BOOST_MARGIN:
+                quality_multiplier = 1.0
             combined *= quality_multiplier
 
             # EchoMem: Apply echo-based re-ranking boost

@@ -4,6 +4,32 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [7.5.0] - 2026-10-17 - A local embedder, and recall that ranks by meaning
+
+- **EmbeddingGemma 2 is Dhee's local embedder.** `provider="gemma"` is a
+  complete keyless stack: Google DeepMind's EmbeddingGemma 2 (its 270M text
+  part, as the int8 ONNX export) on onnxruntime for 768-d vectors, and no LLM.
+  `pip install 'dhee[gemma]'`; the 314 MB model downloads to a shared cache
+  (`~/.cache/dhee/models`, or `DHEE_MODELS_DIR`) on first use, or ahead of
+  time with `dhee models download gemma`. Searches embed as queries and
+  memories as documents, as the model was trained; the revision is pinned;
+  Matryoshka widths 512/256/128 and q4/fp16/fp32 builds are configurable.
+- **zvec scores are similarities.** zvec reports cosine *distance*, and
+  `ZvecStore` passed it on as the score, so with the default store recall
+  ranked the farthest memories first wherever the score was used. It now
+  returns `1 - distance`, like the sqlite-vec and in-memory stores.
+- **A boost cannot outrank relevance.** A quality multiplier above 1 (a
+  canonical preference, a durable rule: ×1.75) now applies only to memories
+  within 0.05 of the best match's similarity; it used to lift a rule over the
+  memory that answered the question. Penalties still apply everywhere.
+- **Switching embedders keeps what you stored.** `repair_memory_vectors(...,
+  reembed=True)` embeds rows of another width again from their text with the
+  current embedder and indexes them in the new collection.
+- **`recall` returns `similarity`** next to `score`: the embedder's own cosine,
+  for a caller that wants a relevance floor.
+- zvec 0.7 is the minimum, and searches use its `Query` API (`VectorQuery`
+  is deprecated).
+
 ## [7.4.4] - 2026-10-07 - Forgetting by time, and never a current fact
 
 Measured on Tura's production stores: one of 38 held any fact about its

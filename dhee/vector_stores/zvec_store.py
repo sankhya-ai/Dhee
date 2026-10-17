@@ -1,6 +1,6 @@
 """zvec vector store implementation.
 
-Uses zvec 0.2.0 (Rust-based) for HNSW vector similarity search with cosine distance.
+Uses zvec (0.7+) for HNSW vector similarity search with cosine distance.
 Directory-based collections at ~/.dhee/zvec/ by default.
 """
 
@@ -251,9 +251,9 @@ class ZvecStore(VectorStoreBase):
 
         with self._lock:
             try:
-                vq = self._zvec.VectorQuery(_VECTOR_FIELD_NAME, vector=vectors)
+                vq = self._zvec.Query(field_name=_VECTOR_FIELD_NAME, vector=vectors)
                 kwargs: Dict[str, Any] = {
-                    "vectors": vq,
+                    "queries": vq,
                     "topk": fetch_limit,
                 }
                 if zvec_filter:
@@ -273,7 +273,9 @@ class ZvecStore(VectorStoreBase):
             results.append(
                 MemoryResult(
                     id=str(_doc_field(doc, "uuid", _doc_id(doc))),
-                    score=_doc_score(doc),
+                    # zvec reports cosine *distance* (1 - cos: 0 is identical);
+                    # every other store, and every caller, means similarity.
+                    score=1.0 - _doc_score(doc),
                     payload=payload,
                 )
             )
@@ -402,11 +404,11 @@ class ZvecStore(VectorStoreBase):
 
         with self._lock:
             try:
-                vq = self._zvec.VectorQuery(
-                    _VECTOR_FIELD_NAME, vector=[0.0] * self.vector_size
+                vq = self._zvec.Query(
+                    field_name=_VECTOR_FIELD_NAME, vector=[0.0] * self.vector_size
                 )
                 kwargs: Dict[str, Any] = {
-                    "vectors": vq,
+                    "queries": vq,
                     "topk": effective_limit * 3 if has_non_promoted else effective_limit,
                 }
                 if zvec_filter:

@@ -2858,6 +2858,7 @@ class FullMemory(SmartMemory, SceneProfileMixin):
         limit: int = 10_000,
         dry_run: bool = True,
         force: bool = False,
+        reembed: bool = False,
     ) -> Dict[str, Any]:
         """Reconcile the vector index with authoritative DB memory rows.
 
@@ -2865,6 +2866,11 @@ class FullMemory(SmartMemory, SceneProfileMixin):
         DB embedding and rebuilds the primary vector payload. That makes it safe
         for production repair queues where API keys or provider extras may be
         unavailable, while restoring semantic recall for DB-only memories.
+
+        ``reembed=True`` is for a change of embedder (say, the hash embedder to
+        EmbeddingGemma): a row whose stored embedding is missing or the wrong
+        width is embedded again from its text with the current embedder, saved,
+        and indexed, instead of being skipped as a dimension mismatch.
         """
         memories = self.db.get_all_memories(
             user_id=user_id,
@@ -2888,6 +2894,7 @@ class FullMemory(SmartMemory, SceneProfileMixin):
             "missing_embedding": 0,
             "dimension_mismatch": 0,
             "vector_errors": 0,
+            "reembedded": 0,
         }
 
         for memory in memories:
@@ -2895,6 +2902,24 @@ class FullMemory(SmartMemory, SceneProfileMixin):
             if not memory_id:
                 continue
             embedding = memory.get("embedding")
+            stale = not isinstance(embedding, list) or not embedding
+            if not stale and expected_dims:
+                try:
+                    stale = len(embedding) != int(expected_dims)
+                except (TypeError, ValueError):
+                    stale = False
+            text = str(memory.get("memory") or "").strip()
+            if reembed and stale and text and self.embedder is not None:
+                try:
+                    embedding = self.embedder.embed(text, memory_action="add")
+                except Exception as exc:
+                    counts["vector_errors"] += 1
+                    errors.append({"id": memory_id, "error": f"reembed_failed: {exc}"})
+                    continue
+                counts["reembedded"] += 1
+                memory = {**memory, "embedding": embedding}
+                if not dry_run:
+                    self.db.update_memory(memory_id, {"embedding": embedding})
             if not isinstance(embedding, list) or not embedding:
                 counts["missing_embedding"] += 1
                 continue

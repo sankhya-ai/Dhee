@@ -2662,6 +2662,44 @@ def cmd_doctor(args: argparse.Namespace) -> None:
     sys.stdout.write(run(as_json=bool(getattr(args, "json", False))))
 
 
+def cmd_models(args: argparse.Namespace) -> None:
+    """Local models: what is downloaded, and fetching EmbeddingGemma 2 ahead of first use."""
+    from dhee.embeddings import embeddinggemma as gemma
+
+    config = {"variant": getattr(args, "variant", None)} if getattr(args, "variant", None) else {}
+    if getattr(args, "models_action", None) == "download":
+        if not gemma.dependencies_installed():
+            print("EmbeddingGemma 2 needs onnxruntime and tokenizers: pip install 'dhee[gemma]'", file=sys.stderr)
+            sys.exit(1)
+        shown = {"name": "", "step": -1}
+
+        def progress(name: str, done: int, total: int) -> None:
+            step = int(done * 20 / total) if total else -1
+            if name != shown["name"] or step != shown["step"]:
+                shown.update(name=name, step=step)
+                size = f"{done / 1e6:.0f}/{total / 1e6:.0f} MB" if total else f"{done / 1e6:.0f} MB"
+                print(f"\r  {name}  {size}", end="", flush=True)
+
+        root = gemma.download(config, progress=progress)
+        print(f"\nEmbeddingGemma 2 ({gemma._variant(config)}) is ready in {root}")
+        return
+    status = {
+        "model": f"{gemma.REPO}@{gemma.REVISION[:7]}",
+        "variant": gemma._variant(config),
+        "dependencies": gemma.dependencies_installed(),
+        "downloaded": gemma.is_downloaded(config),
+        "path": str(gemma.model_dir(config)),
+    }
+    if getattr(args, "json", False):
+        _json_out({"embeddinggemma": status})
+        return
+    print("EmbeddingGemma 2 (text) — local embedder, provider \"gemma\"")
+    missing = "missing: pip install 'dhee[gemma]'"
+    print(f"  packages    {'installed' if status['dependencies'] else missing}")
+    print(f"  model       {'downloaded' if status['downloaded'] else 'not downloaded: dhee models download gemma'} ({status['variant']})")
+    print(f"  path        {status['path']}")
+
+
 def cmd_release(args: argparse.Namespace) -> None:
     """Release hygiene gates for premium builds."""
     from dhee.release_hygiene import (
@@ -4319,6 +4357,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_doctor.add_argument("--repo", help="Repo path for focused doctor reports")
     p_doctor.add_argument("--json", action="store_true", help="JSON output")
 
+    # models — local models (EmbeddingGemma 2)
+    p_models = sub.add_parser("models", help="Local models: status, and downloading EmbeddingGemma 2")
+    p_models.add_argument("models_action", nargs="?", choices=["status", "download"], default="status")
+    p_models.add_argument("model", nargs="?", choices=["gemma"], default="gemma", help="The model (EmbeddingGemma 2)")
+    p_models.add_argument("--variant", choices=["q8", "q4", "fp16", "fp32"], help="Weight build (default q8, 314 MB)")
+    p_models.add_argument("--json", action="store_true", help="JSON output")
+
     # release — hard gate before tagging or customer release
     p_release = sub.add_parser(
         "release",
@@ -4795,6 +4840,7 @@ COMMAND_MAP = {
     "shared-task": cmd_shared_task,
     "status": cmd_status,
     "doctor": cmd_doctor,
+    "models": cmd_models,
     "release": cmd_release,
     "runtime": cmd_runtime,
     "serve": cmd_serve,

@@ -99,6 +99,10 @@ class EmbedderFactory:
             from dhee.embeddings.openrouter import OpenRouterEmbedder
 
             return OpenRouterEmbedder(config)
+        if provider in ("embeddinggemma", "gemma"):
+            from dhee.embeddings.embeddinggemma import EmbeddingGemmaEmbedder
+
+            return EmbeddingGemmaEmbedder(config)
         raise ValueError(f"Unsupported embedder provider: {provider}")
 
     @classmethod

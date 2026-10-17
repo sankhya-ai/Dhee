@@ -44,6 +44,7 @@ from dhee.provider_defaults import (
     DEFAULT_NVIDIA_LLM_MODEL,
     DEFAULT_PROVIDER,
     embedding_dims_for,
+    normalize_provider,
     provider_runtime_profile,
 )
 
@@ -226,6 +227,8 @@ class Engram:
     ):
         # Auto-detect provider
         self._provider = provider or _detect_provider()
+        if normalize_provider(self._provider) == "gemma":
+            self._provider = "gemma"
         if in_memory and provider is None:
             self._provider = "mock"
         if in_memory and data_dir is None:
@@ -298,8 +301,14 @@ class Engram:
             )
 
         provider_profile = provider_runtime_profile(self._provider)
-        llm_provider = "mock" if self._provider == "mock" else self._provider
-        embedder_provider = "simple" if self._provider in {"mock", "anthropic"} else self._provider
+        # "gemma" is the keyless local stack: EmbeddingGemma 2 vectors, no LLM.
+        llm_provider = "mock" if self._provider in {"mock", "gemma"} else self._provider
+        if self._provider in {"mock", "anthropic"}:
+            embedder_provider = "simple"
+        elif self._provider == "gemma":
+            embedder_provider = "embeddinggemma"
+        else:
+            embedder_provider = self._provider
         if (
             preserve_existing_dims
             and existing_embedding_dims
@@ -317,7 +326,7 @@ class Engram:
         embedder_kwargs: Dict[str, Any] = {}
         if llm_provider != "mock":
             llm_kwargs["config"] = dict(provider_profile.get("llm_config") or {})
-        if embedder_provider == "simple":
+        if embedder_provider in {"simple", "embeddinggemma"}:
             embedder_kwargs["config"] = {"embedding_dims": embedding_dims}
         else:
             embedder_config = dict(provider_profile.get("embedder_config") or {})
@@ -626,14 +635,20 @@ class Engram:
         limit: int = 10_000,
         dry_run: bool = True,
         force: bool = False,
+        reembed: bool = False,
     ) -> Dict[str, Any]:
-        """Rebuild or reconcile vector entries from authoritative DB rows."""
+        """Rebuild or reconcile vector entries from authoritative DB rows.
+
+        ``reembed=True`` embeds rows of another width again with the current
+        embedder — the step after switching embedders.
+        """
         return self._memory.repair_memory_vectors(
             user_id=user_id,
             agent_id=agent_id,
             limit=limit,
             dry_run=dry_run,
             force=force,
+            reembed=reembed,
         )
 
     def audit_memory_quality(
@@ -878,14 +893,20 @@ class Dhee:
         limit: int = 10_000,
         dry_run: bool = True,
         force: bool = False,
+        reembed: bool = False,
     ) -> Dict[str, Any]:
-        """Rebuild or reconcile vector entries from authoritative DB rows."""
+        """Rebuild or reconcile vector entries from authoritative DB rows.
+
+        ``reembed=True`` embeds rows of another width again with the current
+        embedder — the step after switching embedders.
+        """
         return self._engram.repair_memory_vectors(
             user_id=user_id or self._user_id,
             agent_id=agent_id,
             limit=limit,
             dry_run=dry_run,
             force=force,
+            reembed=reembed,
         )
 
     def audit_memory_quality(
@@ -925,7 +946,9 @@ class Dhee:
             limit: Max results (default 5).
 
         Returns:
-            List of {"memory": str, "score": float, "id": str}
+            List of {"memory": str, "score": float, "similarity": float, "id": str}:
+            ``score`` ranks (relevance with Dhee's boosts); ``similarity`` is the
+            embedder's own cosine, for callers that want a relevance floor.
         """
         uid = user_id or self._user_id
         results = self._engram.search(query, user_id=uid, limit=limit)
@@ -933,6 +956,7 @@ class Dhee:
             {
                 "memory": r.get("memory", r.get("content", "")),
                 "score": round(r.get("composite_score", r.get("score", 0.0)), 3),
+                "similarity": round(float(r.get("score", 0.0)), 3),
                 "id": r.get("id", ""),
             }
             for r in results

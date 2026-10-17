@@ -97,6 +97,18 @@ PROVIDER_DEFAULTS: Dict[str, Dict[str, Any]] = {
         "env_var": None,
         "alt_env_vars": [],
     },
+    # Fully local and keyless: EmbeddingGemma 2 (text) for vectors, no LLM.
+    # Needs `pip install 'dhee[gemma]'`; the model downloads on first use.
+    "gemma": {
+        "llm_model": "mock",
+        "embedder_model": "embeddinggemma-2",
+        "embedding_dims": 768,
+        "reranker_provider": None,
+        "reranker_model": "",
+        "reranker_api_key_env": None,
+        "env_var": None,
+        "alt_env_vars": [],
+    },
     "qwen": {
         "llm_model": "dhee",
         "embedder_model": "Qwen/Qwen3-Embedding-0.6B",
@@ -123,6 +135,7 @@ EMBEDDING_DIMS_BY_MODEL: Dict[str, int] = {
     "qwen3-embedding:4b": 2560,
     "qwen3-embedding:0.6b": 1024,
     "nomic-embed-text": 768,
+    "embeddinggemma-2": 768,
     "mxbai-embed-large": 1024,
     "nvidia/llama-nemotron-embed-vl-1b-v2": 2048,
     "nvidia/llama-nemotron-embed-1b-v2": 2048,
@@ -141,6 +154,8 @@ def normalize_provider(provider: Optional[str] = None) -> str:
         "nvidia_nim": "nvidia",
         "nim": "nvidia",
         "local": "ollama",
+        "embeddinggemma": "gemma",
+        "embeddinggemma_2": "gemma",
     }
     return aliases.get(key, key)
 
@@ -210,7 +225,7 @@ def provider_embedder_config(
     dims = int(embedding_dims or embedding_dims_for(provider_id, str(embedder_model or "")))
     if provider_id == "anthropic":
         return {}
-    if provider_id in {"simple", "mock"}:
+    if provider_id in {"simple", "mock", "gemma"}:
         return {"embedding_dims": dims}
     config: Dict[str, Any] = {
         "model": embedder_model,

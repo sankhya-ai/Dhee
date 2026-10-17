@@ -59,6 +59,28 @@ dhee init https://github.com/org/repo.git
 
 Folders that have not run `dhee init` stay vanilla in Codex and Claude Code.
 
+### Fully local, no API key
+
+Dhee runs with no provider at all: EmbeddingGemma 2 (Google DeepMind's
+embedding model, its 270M text part) on your CPU for vectors, and no LLM.
+
+```bash
+pip install 'dhee[gemma,zvec]'
+dhee models download gemma      # 314 MB, once; otherwise it downloads on first use
+```
+
+```python
+from dhee import Dhee
+
+memory = Dhee(provider="gemma")
+memory.remember("The project runs its tests with `make test`.")
+memory.recall("which command runs the test suite")
+```
+
+The model lives in `~/.cache/dhee/models` (set `DHEE_MODELS_DIR` to move it).
+Switching an existing store to it keeps your memories:
+`memory.repair_memory_vectors(dry_run=False, reembed=True)`.
+
 Shell autocomplete is built in:
 
 ```bash
