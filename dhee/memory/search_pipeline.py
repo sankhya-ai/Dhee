@@ -36,6 +36,10 @@ logger = logging.getLogger(__name__)
 #: How far below the best similarity a memory may sit and still get its
 #: quality boost (cosine similarity; see the candidate loop).
 QUALITY_BOOST_MARGIN = 0.05
+#: The boost a store's best word match (BM25 rank 0) gets; rank r gets
+#: KEYWORD_BOOST / (r + 1). Small: it settles near-ties between memories about
+#: as close in meaning (the deploy file over the Dockerfile), not meaning itself.
+KEYWORD_BOOST = 0.1
 
 
 class SearchPipeline:
@@ -237,14 +241,18 @@ class SearchPipeline:
 
         vector_results = collapse_vector_results(vector_results)
 
-        lexical_results = self._db_lexical_fallback(
-            query_terms=query_terms,
-            effective_filters=effective_filters,
-            user_id=user_id,
-            agent_id=agent_id,
-            limit=limit * 2,
-            min_strength=min_strength,
-        )
+        # A store with its own word index already found the word matches, among
+        # every memory; the DB scan sees only the newest few hundred.
+        lexical_results = []
+        if not (vector_results and getattr(self._vector_store, "keyword_index", False)):
+            lexical_results = self._db_lexical_fallback(
+                query_terms=query_terms,
+                effective_filters=effective_filters,
+                user_id=user_id,
+                agent_id=agent_id,
+                limit=limit * 2,
+                min_strength=min_strength,
+            )
         if lexical_results:
             merged = {resolve_memory_id(result): result for result in vector_results}
             for result in lexical_results:
@@ -388,6 +396,10 @@ class SearchPipeline:
                 quality_multiplier = 1.0
             combined *= quality_multiplier
 
+            keyword_rank = (vr.payload or {}).get("keyword_rank")
+            if isinstance(keyword_rank, int):
+                combined *= 1 + KEYWORD_BOOST / (keyword_rank + 1)
+
             # EchoMem: Apply echo-based re-ranking boost
             echo_boost = 0.0
             if use_echo_rerank and self._echo_config.enable_echo:
@@ -505,6 +517,7 @@ class SearchPipeline:
                     "updated_at": memory.get("updated_at"),
                     "score": similarity,
                     "keyword_score": keyword_score,
+                    "keyword_rank": keyword_rank if isinstance(keyword_rank, int) else None,
                     "strength": strength,
                     "layer": memory.get("layer", "sml"),
                     "access_count": memory.get("access_count", 0),

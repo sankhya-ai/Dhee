@@ -81,6 +81,10 @@ The model lives in `~/.cache/dhee/models` (set `DHEE_MODELS_DIR` to move it).
 Switching an existing store to it keeps your memories:
 `memory.repair_memory_vectors(dry_run=False, reembed=True)`.
 
+With zvec, recall searches words and meaning together: a BM25 index sits
+beside the vectors, so an exact command, path or name is found even where its
+meaning alone would rank it below a look-alike.
+
 Shell autocomplete is built in:
 
 ```bash

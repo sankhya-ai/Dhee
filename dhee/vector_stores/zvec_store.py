@@ -1,6 +1,15 @@
 """zvec vector store implementation.
 
-Uses zvec (0.7+) for HNSW vector similarity search with cosine distance.
+Uses zvec (0.7+) for HNSW vector similarity search with cosine distance,
+and — on the same documents — a BM25 full-text index over each node's text.
+A search with a query string runs both: the meaning hits, plus the word hits
+the meaning search ranked out of reach (an exact command, a path, a name).
+Every result still carries a true cosine similarity; a word hit also carries
+its BM25 rank (``payload["keyword_rank"]``, 0 best), which the search
+pipeline turns into a small boost.
+
+zvec cannot add a string column to an existing collection, so a collection
+created before the text index is rebuilt once, on open, into one that has it.
 Directory-based collections at ~/.dhee/zvec/ by default.
 """
 
@@ -22,6 +31,19 @@ logger = logging.getLogger(__name__)
 _PROMOTED_FIELDS = {"user_id", "agent_id"}
 
 _VECTOR_FIELD_NAME = "embedding"
+_TEXT_FIELD_NAME = "text"
+
+
+def _node_text(payload: Dict[str, Any]) -> str:
+    """The words a node is found by: its own text (a primary, echo or fact node)."""
+    return str(payload.get("text") or payload.get("fact_text") or payload.get("memory") or "")
+
+
+def _cosine(a: List[float], b: List[float]) -> float:
+    dot = sum(x * y for x, y in zip(a, b))
+    na = sum(x * x for x in a) ** 0.5
+    nb = sum(y * y for y in b) ** 0.5
+    return dot / (na * nb) if na and nb else 0.0
 
 
 def _build_filter_string(filters: Dict[str, Any]) -> Optional[str]:
@@ -131,6 +153,8 @@ class ZvecStore(VectorStoreBase):
 
         self._lock = threading.RLock()
         self._closed = False
+        #: Whether the collection has the BM25 text index (see the module doc).
+        self.keyword_index = False
 
         import zvec
         self._zvec = zvec
@@ -147,33 +171,115 @@ class ZvecStore(VectorStoreBase):
         # Try opening existing collection first
         try:
             col = self._zvec.open(col_path)
-            return col
         except Exception:
-            pass
+            col = None
+        if col is not None:
+            if not self._has_text_field(col):
+                col = self._rebuild_with_text(col, name, vector_size)
+            self.keyword_index = self._has_text_field(col)
+            return col
 
-        # Create new collection with schema
-        schema = self._zvec.CollectionSchema(
+        try:
+            col = self._zvec.create_and_open(col_path, self._schema(name, vector_size))
+        except Exception:
+            # Another process may have created it
+            col = self._zvec.open(col_path)
+        self.keyword_index = self._has_text_field(col)
+        return col
+
+    def _schema(self, name: str, vector_size: int):
+        zvec = self._zvec
+        return zvec.CollectionSchema(
             name=name,
             fields=[
-                self._zvec.FieldSchema("uuid", self._zvec.DataType.STRING),
-                self._zvec.FieldSchema("user_id", self._zvec.DataType.STRING),
-                self._zvec.FieldSchema("agent_id", self._zvec.DataType.STRING),
-                self._zvec.FieldSchema("payload_json", self._zvec.DataType.STRING),
+                zvec.FieldSchema("uuid", zvec.DataType.STRING),
+                zvec.FieldSchema("user_id", zvec.DataType.STRING),
+                zvec.FieldSchema("agent_id", zvec.DataType.STRING),
+                zvec.FieldSchema("payload_json", zvec.DataType.STRING),
+                zvec.FieldSchema(
+                    _TEXT_FIELD_NAME,
+                    zvec.DataType.STRING,
+                    nullable=True,
+                    # Lowercased and stemmed: "deploying" finds "deploy".
+                    index_param=zvec.FtsIndexParam(tokenizer_name="standard", filters=["lowercase", "stemmer"]),
+                ),
             ],
-            vectors=self._zvec.VectorSchema(
+            vectors=zvec.VectorSchema(
                 _VECTOR_FIELD_NAME,
-                data_type=self._zvec.DataType.VECTOR_FP32,
+                data_type=zvec.DataType.VECTOR_FP32,
                 dimension=vector_size,
-                index_param=self._zvec.HnswIndexParam(metric_type=self._zvec.MetricType.COSINE),
+                index_param=zvec.HnswIndexParam(metric_type=zvec.MetricType.COSINE),
             ),
         )
 
+    @staticmethod
+    def _has_text_field(col: Any) -> bool:
         try:
-            col = self._zvec.create_and_open(col_path, schema)
-            return col
+            return any(f.name == _TEXT_FIELD_NAME for f in col.schema.fields)
         except Exception:
-            # Another process may have created it
-            return self._zvec.open(col_path)
+            return False
+
+    def _rebuild_with_text(self, old: Any, name: str, vector_size: int):
+        """Copy a collection made before the text index into one with it, then swap.
+
+        The old collection stays in place until the copy is whole; on any
+        failure it is kept and searched by meaning only.
+        """
+        import shutil
+
+        path = self._collection_path(name)
+        building = f"{path}.rebuilding"
+        retired = f"{path}.retired"
+        shutil.rmtree(building, ignore_errors=True)
+        shutil.rmtree(retired, ignore_errors=True)
+        try:
+            new = self._zvec.create_and_open(building, self._schema(name, vector_size))
+            batch: List[Any] = []
+            copied = 0
+            with old.iter_docs(include_vector=True) as docs:
+                for doc in docs:
+                    fields = _doc_fields(doc)
+                    payload = _payload_from_doc(doc)
+                    vector = _doc_vectors(doc).get(_VECTOR_FIELD_NAME)
+                    if vector is None:
+                        continue
+                    batch.append(
+                        self._zvec.Doc(
+                            id=_doc_id(doc),
+                            vectors={_VECTOR_FIELD_NAME: list(vector)},
+                            fields={
+                                "uuid": str(fields.get("uuid") or _doc_id(doc)),
+                                "user_id": str(fields.get("user_id") or ""),
+                                "agent_id": str(fields.get("agent_id") or ""),
+                                "payload_json": str(fields.get("payload_json") or "{}"),
+                                _TEXT_FIELD_NAME: _node_text(payload),
+                            },
+                        )
+                    )
+                    if len(batch) >= 256:
+                        new.upsert(batch)
+                        copied += len(batch)
+                        batch = []
+            if batch:
+                new.upsert(batch)
+                copied += len(batch)
+            new.flush()
+            new.close()
+            old.close()
+            os.replace(path, retired)
+            os.replace(building, path)
+            shutil.rmtree(retired, ignore_errors=True)
+            logger.info("zvec collection %s rebuilt with a text index (%d nodes)", name, copied)
+            return self._zvec.open(path)
+        except Exception as exc:
+            logger.warning("zvec text index not added to %s; searching by meaning only: %s", name, exc)
+            shutil.rmtree(building, ignore_errors=True)
+            if not os.path.exists(path) and os.path.exists(retired):
+                os.replace(retired, path)
+            try:
+                return self._zvec.open(path)
+            except Exception:
+                return old
 
     def create_col(self, name: str, vector_size: int, distance: str = "cosine") -> None:
         self._check_open()
@@ -206,16 +312,15 @@ class ZvecStore(VectorStoreBase):
                 agent_id = str(payload.get("agent_id", ""))
                 payload_json = json.dumps(payload, default=str)
 
-                doc = self._zvec.Doc(
-                    id=vector_id,
-                    vectors={_VECTOR_FIELD_NAME: vector},
-                    fields={
-                        "uuid": vector_id,
-                        "user_id": user_id,
-                        "agent_id": agent_id,
-                        "payload_json": payload_json,
-                    },
-                )
+                fields = {
+                    "uuid": vector_id,
+                    "user_id": user_id,
+                    "agent_id": agent_id,
+                    "payload_json": payload_json,
+                }
+                if self.keyword_index:
+                    fields[_TEXT_FIELD_NAME] = _node_text(payload)
+                doc = self._zvec.Doc(id=vector_id, vectors={_VECTOR_FIELD_NAME: vector}, fields=fields)
                 docs.append(doc)
 
             try:
@@ -279,8 +384,71 @@ class ZvecStore(VectorStoreBase):
                     payload=payload,
                 )
             )
+        results = results[:limit]
+        if query and query.strip() and self.keyword_index:
+            results = self._with_keyword_hits(results, query, vectors, fetch_limit, zvec_filter, filters if has_non_promoted else None, limit)
+        return results
 
-        return results[:limit]
+    def _with_keyword_hits(
+        self,
+        results: List[MemoryResult],
+        query: str,
+        vector: List[float],
+        fetch_limit: int,
+        zvec_filter: Optional[str],
+        payload_filters: Optional[Dict[str, Any]],
+        limit: int,
+    ) -> List[MemoryResult]:
+        """Add the BM25 hits for ``query``: ranks on every node of their memory, new nodes scored by cosine."""
+        with self._lock:
+            try:
+                kwargs: Dict[str, Any] = {
+                    "queries": self._zvec.Query(field_name=_TEXT_FIELD_NAME, fts=self._zvec.Fts(match_string=query)),
+                    "topk": fetch_limit,
+                }
+                if zvec_filter:
+                    kwargs["filter"] = zvec_filter
+                hits = list(self._collection.query(**kwargs))
+            except Exception as e:
+                logger.debug("zvec keyword search skipped: %s", e)
+                return results
+        ranked: List[tuple] = []
+        for doc in hits:
+            payload = _payload_from_doc(doc)
+            if payload_filters and not matches_filters(payload, payload_filters):
+                continue
+            ranked.append((str(_doc_field(doc, "uuid", _doc_id(doc))), payload))
+        if not ranked:
+            return results
+
+        def memory_of(node_id: str, payload: Dict[str, Any]) -> str:
+            return str(payload.get("memory_id") or node_id)
+
+        rank_of: Dict[str, int] = {}
+        for rank, (node_id, payload) in enumerate(ranked):
+            rank_of.setdefault(memory_of(node_id, payload), rank)
+        have = {r.id for r in results}
+        missing = [(node_id, payload) for node_id, payload in ranked[:limit] if node_id not in have]
+        if missing:
+            with self._lock:
+                try:
+                    fetched = self._collection.fetch([node_id for node_id, _ in missing]) or {}
+                except Exception as e:
+                    logger.debug("zvec fetch for keyword hits failed: %s", e)
+                    fetched = {}
+            for node_id, payload in missing:
+                doc = fetched.get(node_id)
+                stored = _doc_vectors(doc).get(_VECTOR_FIELD_NAME) if doc is not None else None
+                if stored is None and isinstance(doc, dict):
+                    stored = doc.get(_VECTOR_FIELD_NAME)
+                if stored is None:
+                    continue
+                results.append(MemoryResult(id=node_id, score=_cosine(vector, list(stored)), payload=payload))
+        for result in results:
+            rank = rank_of.get(memory_of(result.id, result.payload or {}))
+            if rank is not None:
+                result.payload = {**(result.payload or {}), "keyword_rank": rank}
+        return results
 
     def delete(self, vector_id: str) -> None:
         self._check_open()
@@ -318,16 +486,15 @@ class ZvecStore(VectorStoreBase):
                 user_id = str(old_payload.get("user_id", old_fields.get("user_id", "")))
                 agent_id = str(old_payload.get("agent_id", old_fields.get("agent_id", "")))
 
-                doc = self._zvec.Doc(
-                    id=vector_id,
-                    vectors={_VECTOR_FIELD_NAME: use_vector},
-                    fields={
-                        "uuid": vector_id,
-                        "user_id": user_id,
-                        "agent_id": agent_id,
-                        "payload_json": json.dumps(old_payload, default=str),
-                    },
-                )
+                fields = {
+                    "uuid": vector_id,
+                    "user_id": user_id,
+                    "agent_id": agent_id,
+                    "payload_json": json.dumps(old_payload, default=str),
+                }
+                if self.keyword_index:
+                    fields[_TEXT_FIELD_NAME] = _node_text(old_payload)
+                doc = self._zvec.Doc(id=vector_id, vectors={_VECTOR_FIELD_NAME: use_vector}, fields=fields)
                 self._collection.upsert(doc)
                 self._collection.flush()
             except Exception as e:

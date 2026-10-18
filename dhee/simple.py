@@ -957,6 +957,8 @@ class Dhee:
                 "memory": r.get("memory", r.get("content", "")),
                 "score": round(r.get("composite_score", r.get("score", 0.0)), 3),
                 "similarity": round(float(r.get("score", 0.0)), 3),
+                # BM25 rank among the word matches (0 best), or None: matched by meaning only.
+                "keyword_rank": r.get("keyword_rank"),
                 "id": r.get("id", ""),
             }
             for r in results

@@ -4,6 +4,30 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [7.6.0] - 2026-10-18 - Recall by words and meaning
+
+- **zvec recall is hybrid.** `ZvecStore` keeps a BM25 full-text index
+  (lowercased, stemmed) over each node's text beside its vectors. A search
+  with a query string runs both: the meaning hits, plus the word hits that
+  meaning ranked out of reach — an exact command, a path, a name. Every
+  result keeps its true cosine similarity (a word hit's is computed from its
+  stored vector), and a word hit carries its BM25 rank, which the search
+  pipeline turns into a small boost (×1.1 for the best word match, falling as
+  1/(rank+1)): enough to settle a near-tie between look-alikes
+  (`services/worker/deploy.yaml` over the Dockerfile beside it), never enough
+  to outrank meaning. On 240 look-alike coding memories and 40 queries, the
+  right memory came first 40 times instead of 34, and recall got faster.
+- **The DB word scan retires where the store has words.** The lexical
+  fallback read the newest few hundred memories from SQLite on every search,
+  so an older exact match was never found by its words; with a word index it
+  runs only when the vector search returns nothing.
+- **Existing collections gain the index on open.** zvec cannot add a string
+  column in place, so a collection made before 7.6 is copied once into one
+  with the index and swapped in; if that fails, the old collection is kept and
+  searched by meaning only.
+- **`recall` returns `keyword_rank`**: the memory's rank among the word
+  matches (0 best), or `None` when only its meaning matched.
+
 ## [7.5.0] - 2026-10-17 - A local embedder, and recall that ranks by meaning
 
 - **EmbeddingGemma 2 is Dhee's local embedder.** `provider="gemma"` is a
