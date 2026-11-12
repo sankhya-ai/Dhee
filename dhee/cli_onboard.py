@@ -1,4 +1,4 @@
-"""`dhee onboard` — interactive provider + key wizard.
+"""`dhee onboard` — local setup (no provider or key to pick in Dhee 8).
 
 Invoked at the tail of ``install.sh`` and usable on its own afterwards.
 Walks the user through:
@@ -24,15 +24,8 @@ from typing import Optional, Tuple
 from dhee.cli_config import PROVIDER_DEFAULTS, load_config, save_config
 from dhee.provider_defaults import DEFAULT_COLLECTION, provider_defaults
 
-# Order matters: NVIDIA is Dhee's default provider.
-PROVIDER_ORDER = ["nvidia", "openai", "gemini", "ollama"]
-
-PROVIDER_HINTS = {
-    "openai": "https://platform.openai.com/api-keys",
-    "gemini": "https://aistudio.google.com/app/apikey",
-    "nvidia": "default · https://build.nvidia.com  (NIM/NGC API key)",
-    "ollama": "local runtime — no key needed",
-}
+PROVIDER_ORDER = ["gemma"]  # Dhee 8 is local only
+PROVIDER_HINTS = {"gemma": "EmbeddingGemma 2 + zvec, local, no key"}
 
 
 def _open_tty() -> Tuple[Optional[io.TextIOBase], Optional[io.TextIOBase]]:
@@ -285,7 +278,7 @@ def run_onboard(
     if tty_in is None or tty_out is None:
         sys.stderr.write(
             "dhee onboard requires an interactive terminal. Re-run from a "
-            "shell (not a pipe) or set keys manually: `dhee key set <provider>`.\n"
+            "shell (not a pipe) \n"
         )
         return 1
 
@@ -294,34 +287,9 @@ def run_onboard(
         _print(tty_out, "  Dhee setup · shared memory for AI agents")
         _print(tty_out, "──────────────────────────────────────────")
 
-        if provider_default in PROVIDER_ORDER:
-            provider = provider_default
-            _print(tty_out, f"Using provider: {provider} (from flag)")
-        else:
-            provider = _pick_provider(tty_in, tty_out)
-
-        _save_provider_in_config(provider)
-
-        if provider == "ollama":
-            _print(tty_out, "")
-            _print(tty_out, "Ollama runs locally — no API key required.")
-        else:
-            env_var = PROVIDER_DEFAULTS.get(provider, {}).get("env_var")
-            _print(tty_out, "")
-            _print(
-                tty_out,
-                f"Paste your {provider.upper()} API key (env var {env_var}; input is hidden).",
-            )
-            _print(tty_out, "Leave blank to skip — you can set it later with `dhee key set`.")
-            key = _ask_secret(tty_in, tty_out, "API key: ")
-            if key:
-                try:
-                    preview = _save_key(provider, key)
-                    _print(tty_out, f"✓ Stored securely ({preview}) under ~/.dhee/secret_store.enc.json")
-                except Exception as exc:
-                    _print(tty_out, f"Failed to store key: {exc}")
-            else:
-                _print(tty_out, "No key provided; skipping.")
+        _save_provider_in_config("gemma")
+        _print(tty_out, "")
+        _print(tty_out, "Local only: EmbeddingGemma 2 + zvec. No API key, no LLM, nothing to choose.")
 
         # ── Explicit workspace wire-up, only when requested by flags ─
         if link_paths:

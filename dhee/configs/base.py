@@ -7,9 +7,8 @@ from pydantic import BaseModel, Field, field_validator
 from dhee.configs.active import ActiveMemoryConfig
 from dhee.provider_defaults import (
     DEFAULT_COLLECTION,
-    DEFAULT_NVIDIA_EMBEDDER_MODEL,
-    DEFAULT_NVIDIA_LLM_MODEL,
-    DEFAULT_NVIDIA_EMBEDDING_DIMS,
+    LOCAL_EMBEDDER_MODEL,
+    LOCAL_EMBEDDING_DIMS,
 )
 
 
@@ -26,9 +25,10 @@ def _dhee_data_dir() -> str:
     return resolve_dhee_data_dir(Path.home() / ".dhee")
 
 
-_VALID_VECTOR_PROVIDERS = {"memory", "sqlite_vec", "zvec"}
-_VALID_LLM_PROVIDERS = {"anthropic", "gemini", "openai", "nvidia", "ollama", "mock", "dhee"}
-_VALID_EMBEDDER_PROVIDERS = {"gemini", "openai", "nvidia", "ollama", "simple", "qwen", "embeddinggemma", "gemma"}
+_VALID_VECTOR_PROVIDERS = {"memory", "zvec"}
+# Dhee 8 has no LLM. "mock" is the no-op stand-in that returns empty text.
+_VALID_LLM_PROVIDERS = {"mock"}
+_VALID_EMBEDDER_PROVIDERS = {"simple", "embeddinggemma", "gemma"}
 
 
 class VectorStoreConfig(BaseModel):
@@ -50,14 +50,8 @@ class VectorStoreConfig(BaseModel):
 
 
 class LLMConfig(BaseModel):
-    provider: str = Field(default="nvidia")
-    config: Dict[str, Any] = Field(
-        default_factory=lambda: {
-            "model": DEFAULT_NVIDIA_LLM_MODEL,
-            "temperature": 0.2,
-            "max_tokens": 4096,
-        }
-    )
+    provider: str = Field(default="mock")
+    config: Dict[str, Any] = Field(default_factory=dict)
 
     @field_validator("provider")
     @classmethod
@@ -69,11 +63,11 @@ class LLMConfig(BaseModel):
 
 
 class EmbedderConfig(BaseModel):
-    provider: str = Field(default="nvidia")
+    provider: str = Field(default="embeddinggemma")
     config: Dict[str, Any] = Field(
         default_factory=lambda: {
-            "model": DEFAULT_NVIDIA_EMBEDDER_MODEL,
-            "embedding_dims": DEFAULT_NVIDIA_EMBEDDING_DIMS,
+            "model": LOCAL_EMBEDDER_MODEL,
+            "embedding_dims": LOCAL_EMBEDDING_DIMS,
         }
     )
 
@@ -576,9 +570,9 @@ class TaskConfig(BaseModel):
 class RerankConfig(BaseModel):
     """Configuration for neural reranking (cross-encoder second stage)."""
     enable_rerank: bool = False
-    provider: str = "nvidia"
-    model: str = "nvidia/llama-nemotron-rerank-vl-1b-v2"
-    api_key_env: str = "NVIDIA_API_KEY"  # Env var name for API key
+    provider: str = "zvec"
+    model: str = ""
+    api_key_env: str = ""
     top_n: int = 0  # Number of results to return after reranking (0 = return all, re-sorted)
     config: Dict[str, Any] = Field(default_factory=dict)
 
@@ -668,7 +662,7 @@ class MemoryConfig(BaseModel):
         default_factory=lambda: os.path.join(_dhee_data_dir(), "history.db")
     )
     collection_name: str = DEFAULT_COLLECTION
-    embedding_model_dims: int = DEFAULT_NVIDIA_EMBEDDING_DIMS
+    embedding_model_dims: int = LOCAL_EMBEDDING_DIMS
     version: str = "v1.4"  # Updated for CLS Distillation Memory
     custom_fact_extraction_prompt: Optional[str] = None
     custom_conflict_prompt: Optional[str] = None

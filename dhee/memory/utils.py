@@ -160,6 +160,21 @@ def matches_filters(data: Dict[str, Any], filters: Optional[Dict[str, Any]]) -> 
                 return False
             continue
 
+        if key == "created_ts" and isinstance(condition, dict):
+            # Epoch-seconds range on the memory's created_at (zvec filters the same field).
+            from dhee.vector_stores.zvec_store import _payload_ts
+
+            ts = _payload_ts(data)
+            if "gte" in condition and not ts >= condition["gte"]:
+                return False
+            if "gt" in condition and not ts > condition["gt"]:
+                return False
+            if "lte" in condition and not ts <= condition["lte"]:
+                return False
+            if "lt" in condition and not ts < condition["lt"]:
+                return False
+            continue
+
         value = data.get(key)
         if not _match_condition(value, condition):
             return False

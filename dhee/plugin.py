@@ -49,7 +49,7 @@ class DheePlugin:
 
     Args:
         data_dir: Storage directory. Defaults to ~/.dhee.
-        provider: "openai", "gemini", "ollama", or None (auto-detect).
+        provider: None or "gemma" (local EmbeddingGemma 2); "mock" for tests.
         user_id: Default user ID for all operations.
         in_memory: Use in-memory storage (for testing).
         offline: Force fully offline mode (no API calls).

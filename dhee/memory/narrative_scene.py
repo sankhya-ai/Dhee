@@ -825,25 +825,10 @@ class NarrativeSceneService:
             return None
         if model in self._rollup_llms:
             return self._rollup_llms[model]
-        try:
-            from dhee.llms.nvidia import NvidiaLLM
+        # Dhee 8: no hosted rollup model. Rollups use the extractive path.
+        self._create_default_rollup_llm = False
+        return None
 
-            llm = NvidiaLLM(
-                {
-                    "model": model,
-                    "temperature": 0.1,
-                    "top_p": 0.7,
-                    "max_tokens": 1600,
-                    "enable_thinking": False,
-                    "timeout": 90,
-                }
-            )
-        except Exception as exc:
-            logger.debug("Narrative rollup LLM unavailable for %s: %s", model, exc)
-            self._create_default_rollup_llm = False
-            return None
-        self._rollup_llms[model] = llm
-        return llm
 
     def _rollup_llm_label(self, llm: Any, fallback_model: str) -> str:
         return str(getattr(llm, "model", None) or getattr(llm, "model_name", None) or fallback_model)
@@ -1310,30 +1295,9 @@ class NarrativeSceneService:
             return self._reranker
         if not self._create_default_reranker:
             return None
-        try:
-            from dhee.memory.reranker import create_reranker
-            from dhee.provider_defaults import DEFAULT_NVIDIA_RERANK_MODEL
-
-            config = {
-                "provider": "nvidia",
-                "model": DEFAULT_NVIDIA_RERANK_MODEL,
-                "api_key_env": "NVIDIA_API_KEY",
-                "strict_schema": False,
-            }
-            try:
-                from dhee.cli_config import get_api_key
-
-                api_key = get_api_key("nvidia")
-                if api_key:
-                    config["api_key"] = api_key
-            except Exception:
-                pass
-            self._reranker = create_reranker(config)
-        except Exception as exc:
-            logger.debug("SceneCard default reranker unavailable: %s", exc)
-            self._create_default_reranker = False
-            return None
-        return self._reranker
+        # Dhee 8: no separate reranker model; zvec fusion ranks the results.
+        self._create_default_reranker = False
+        return None
 
     def _backend_label(self, backend: Optional[Any]) -> Optional[str]:
         if backend is None:

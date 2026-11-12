@@ -437,10 +437,10 @@ class TestConfigToggle:
         assert hasattr(config, "enrichment")
         assert config.enrichment.enable_unified is False
 
-    def test_full_preset_enables_unified(self):
+    def test_full_preset_unified_stays_off_without_llm(self):
         from dhee.configs.base import MemoryConfig
         config = MemoryConfig.full()
-        assert config.enrichment.enable_unified is True
+        assert config.enrichment.enable_unified is False  # Dhee 8: no LLM, no unified enrichment
 
     def test_minimal_preset_unified_disabled(self):
         from dhee.configs.base import MemoryConfig

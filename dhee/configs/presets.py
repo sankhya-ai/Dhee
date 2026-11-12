@@ -1,157 +1,68 @@
 """Preset factory methods for MemoryConfig.
 
-These provide ready-made configurations at different complexity levels:
-- minimal: Zero-config, no API key needed (hash embedder, in-memory vectors)
-- smart: Auto-detected provider + echo + categories + graph
-- full: Everything including scenes, profiles, tasks
+Dhee 8 is local only, so the presets differ only in how much runs:
+- minimal: hash vectors in memory, nothing persisted (tests and throwaway use)
+- smart: EmbeddingGemma 2 + zvec, echo, categories, graph (the default stack)
+- full: smart plus scenes and skills
+
+Nothing here needs a key or an LLM.
 """
 
 import os
-import tempfile
+
+
+def _data_dir() -> str:
+    path = os.environ.get("DHEE_DATA_DIR") or os.path.join(os.path.expanduser("~"), ".dhee")
+    os.makedirs(path, exist_ok=True)
+    return path
 
 
 def minimal_config():
-    """Zero-config: hash embedder, in-memory vector store, basic decay. No API key."""
+    """Hash embedder, in-memory vector store, basic decay. No model download."""
     from dhee.configs.base import (
         CategoryMemConfig,
         EchoMemConfig,
-        EmbedderConfig,
-        FadeMemConfig,
         KnowledgeGraphConfig,
-        LLMConfig,
-        MemoryConfig,
-        SceneConfig,
         ProfileConfig,
+        SceneConfig,
         SkillConfig,
-        VectorStoreConfig,
     )
+    from dhee.local import local_memory_config
 
-    data_dir = os.environ.get("DHEE_DATA_DIR") or os.path.join(os.path.expanduser("~"), ".dhee")
-    os.makedirs(data_dir, exist_ok=True)
-
-    return MemoryConfig(
-        embedder=EmbedderConfig(
-            provider="simple",
-            config={"embedding_dims": 384},
-        ),
-        llm=LLMConfig(provider="mock", config={}),
-        vector_store=VectorStoreConfig(
-            provider="memory",
-            config={
-                "collection_name": "dhee_memories",
-                "embedding_model_dims": 384,
-            },
-        ),
-        history_db_path=os.path.join(data_dir, "history.db"),
-        collection_name="dhee_memories",
-        embedding_model_dims=384,
-        fade=FadeMemConfig(enable_forgetting=True),
-        echo=EchoMemConfig(enable_echo=False),
-        category=CategoryMemConfig(enable_categories=False),
-        graph=KnowledgeGraphConfig(enable_graph=False),
-        scene=SceneConfig(enable_scenes=False),
-        profile=ProfileConfig(enable_profiles=False),
-        skill=SkillConfig(enable_skills=False, enable_mining=False),
-    )
+    config = local_memory_config(_data_dir(), collection_name="dhee_memories", embedder="mock", in_memory=True)
+    config.echo = EchoMemConfig(enable_echo=False)
+    config.category = CategoryMemConfig(enable_categories=False)
+    config.graph = KnowledgeGraphConfig(enable_graph=False)
+    config.scene = SceneConfig(enable_scenes=False, use_llm_summarization=False)
+    config.profile = ProfileConfig(enable_profiles=False, use_llm_extraction=False)
+    config.skill = SkillConfig(enable_skills=False, enable_mining=False)
+    return config
 
 
 def smart_config():
-    """Auto-detect best available provider + echo + categories. Needs API key or Ollama."""
-    from dhee.configs.base import (
-        CategoryMemConfig,
-        EchoMemConfig,
-        EmbedderConfig,
-        FadeMemConfig,
-        KnowledgeGraphConfig,
-        LLMConfig,
-        MemoryConfig,
-        SceneConfig,
-        ProfileConfig,
-        SkillConfig,
-        VectorStoreConfig,
-    )
-    from dhee.provider_defaults import DEFAULT_COLLECTION, embedding_dims_for, provider_defaults
-    from dhee.utils.factory import _detect_provider
+    """EmbeddingGemma 2 + zvec with echo, categories and the graph."""
+    from dhee.configs.base import SceneConfig, SkillConfig
+    from dhee.local import local_memory_config, vector_collection_for
+    from dhee.provider_defaults import DEFAULT_COLLECTION
 
-    embedder_provider, llm_provider = _detect_provider()
-    data_dir = os.environ.get("DHEE_DATA_DIR") or os.path.join(os.path.expanduser("~"), ".dhee")
-    os.makedirs(data_dir, exist_ok=True)
-
-    defaults = provider_defaults(embedder_provider)
-    dims = embedding_dims_for(embedder_provider, defaults.get("embedder_model"))
-    if embedder_provider == "simple":
-        dims = 384
-        embedder_config = {"embedding_dims": dims}
-    elif embedder_provider == "gemini":
-        embedder_config = {"model": defaults["embedder_model"]}
-    elif embedder_provider == "openai":
-        embedder_config = {"model": defaults["embedder_model"]}
-    elif embedder_provider == "ollama":
-        embedder_config = {}
-    elif embedder_provider == "nvidia":
-        embedder_config = {
-            "model": defaults["embedder_model"],
-            "embedding_dims": dims,
-        }
-    else:
-        dims = 384
-        embedder_config = {"embedding_dims": 384}
-
-    # Use zvec for persistent storage when a real provider is available
-    use_zvec = embedder_provider != "simple"
-    if use_zvec:
-        vs = VectorStoreConfig(
-            provider="zvec",
-            config={
-                "path": os.path.join(data_dir, "zvec"),
-                "collection_name": DEFAULT_COLLECTION,
-                "embedding_model_dims": dims,
-            },
-        )
-    else:
-        vs = VectorStoreConfig(
-            provider="memory",
-            config={
-                "collection_name": DEFAULT_COLLECTION,
-                "embedding_model_dims": dims,
-            },
-        )
-
-    # Echo/category need LLM — disable if using mock
-    has_llm = llm_provider != "mock"
-
-    return MemoryConfig(
-        embedder=EmbedderConfig(provider=embedder_provider, config=embedder_config),
-        llm=LLMConfig(provider=llm_provider, config={}),
-        vector_store=vs,
-        history_db_path=os.path.join(data_dir, "history.db"),
+    data_dir = _data_dir()
+    config = local_memory_config(
+        data_dir,
         collection_name=DEFAULT_COLLECTION,
-        embedding_model_dims=dims,
-        fade=FadeMemConfig(enable_forgetting=True),
-        echo=EchoMemConfig(enable_echo=has_llm),
-        category=CategoryMemConfig(enable_categories=has_llm),
-        graph=KnowledgeGraphConfig(enable_graph=True, use_llm_extraction=False),
-        scene=SceneConfig(enable_scenes=False),
-        profile=ProfileConfig(enable_profiles=False),
-        skill=SkillConfig(enable_skills=True, enable_mining=False),
+        vector_collection=vector_collection_for(data_dir, DEFAULT_COLLECTION),
     )
+    config.scene = SceneConfig(enable_scenes=False, use_llm_summarization=False)
+    config.skill = SkillConfig(enable_skills=True, enable_mining=False)
+    config.profile.enable_profiles = False
+    return config
 
 
 def full_config():
-    """Everything: scenes, profiles, graph, tasks. Needs API key or Ollama."""
-    from dhee.configs.base import (
-        EnrichmentConfig,
-        SceneConfig,
-        ProfileConfig,
-        SkillConfig,
-    )
+    """smart plus scenes and skills."""
+    from dhee.configs.base import SceneConfig, SkillConfig
 
     config = smart_config()
-    config.scene = SceneConfig(enable_scenes=True)
-    config.profile = ProfileConfig(enable_profiles=True)
-    config.echo.enable_echo = True
-    config.category.enable_categories = True
-    config.graph.enable_graph = True
+    config.scene = SceneConfig(enable_scenes=True, use_llm_summarization=False)
     config.skill = SkillConfig(enable_skills=True, enable_mining=True)
-    config.enrichment = EnrichmentConfig(enable_unified=True)
+    config.profile.enable_profiles = True
     return config

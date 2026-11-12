@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [8.0.0] - Local only
+
+- **One stack: EmbeddingGemma 2 + zvec. No key, no LLM.** `pip install dhee`, then `Dhee()`.
+  Hosted providers, sqlite-vec and the separate rerankers are removed. See `docs/local-only.md`.
+- **zvec fusion replaces the +10% keyword boost.** One hybrid query with RRF; `optimize()` is
+  called; HNSW is tuned for personal-size stores; `created_ts` is a promoted, range-indexed field.
+- **Rule-based query parsing** (`dhee.query_parse`): dates in the query become a zvec filter.
+- **`infer=True` works without an LLM** (sentence split). MCP memory is now persistent and
+  semantic without a key (it used hash vectors in RAM before).
+- **Breaking:** Python >= 3.11; removed provider names raise `RemovedProviderError`; extras
+  `openai`, `gemini`, `ollama`, `nvidia`, `sqlite_vec` removed; `dhee.llms.*`/`dhee.embeddings.*`
+  hosted modules deleted; collections of other vector sizes are kept aside, not reused.
+
 ## [7.6.0] - 2026-10-18 - Recall by words and meaning
 
 - **zvec recall is hybrid.** `ZvecStore` keeps a BM25 full-text index

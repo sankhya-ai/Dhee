@@ -4,14 +4,12 @@ import logging
 import os
 
 from dhee.cli_config import (
-    PROVIDER_DEFAULTS,
     get_config_path,
     load_config,
     save_config,
 )
 from dhee.harness.install import install_harnesses
-from dhee.provider_defaults import DEFAULT_COLLECTION, provider_defaults
-from dhee.utils.factory import _detect_provider
+from dhee.provider_defaults import DEFAULT_COLLECTION, DEFAULT_PROVIDER, provider_defaults
 
 logger = logging.getLogger(__name__)
 
@@ -24,13 +22,12 @@ def run_setup() -> None:
 
     config = load_config()
 
-    # Auto-detect provider
-    embedder_provider, llm_provider = _detect_provider()
-    defaults = provider_defaults(embedder_provider)
-    config["provider"] = embedder_provider
-    config["llm_model"] = defaults["llm_model"]
+    # Dhee 8 is local only: EmbeddingGemma 2 + zvec. Nothing to detect or choose.
+    defaults = provider_defaults(DEFAULT_PROVIDER)
+    config["provider"] = DEFAULT_PROVIDER
     config["embedder_model"] = defaults["embedder_model"]
     config["embedding_dims"] = defaults["embedding_dims"]
+    config.pop("llm_model", None)
     config["vector_store"] = {
         "provider": "zvec",
         "config": {
@@ -39,26 +36,7 @@ def run_setup() -> None:
         },
     }
     config["auto_configured"] = True
-
-    if embedder_provider in ("nvidia", "gemini", "openai"):
-        defaults = PROVIDER_DEFAULTS.get(embedder_provider, {})
-        env_var = defaults.get("env_var", f"{embedder_provider.upper()}_API_KEY")
-        key = os.environ.get(env_var, "")
-        for alt in defaults.get("alt_env_vars", []):
-            key = key or os.environ.get(alt, "")
-        if key:
-            masked = key[:4] + "..." + key[-4:] if len(key) > 8 else "****"
-            print(f"  Provider detected: {embedder_provider}")
-            print(f"  API key found: {env_var}={masked}")
-        else:
-            print(f"  Provider detected: {embedder_provider}")
-            print(f"  ! No API key found — set {env_var} for full functionality")
-    elif embedder_provider == "ollama":
-        print("  Provider detected: ollama (local)")
-        print("  Make sure Ollama is running: ollama serve")
-    else:
-        print("  Provider detected: simple (hash-based embedder)")
-        print("  No API key required. In-memory vector store for zero-config.")
+    print("  Local stack: EmbeddingGemma 2 + zvec. No API key, no LLM.")
 
     # Save config
     save_config(config)

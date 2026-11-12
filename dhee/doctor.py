@@ -99,7 +99,7 @@ def _core_section() -> dict[str, Any]:
         }
 
     dbs: dict[str, Any] = {}
-    for label, name in [("vector", "sqlite_vec.db"), ("history", "history.db")]:
+    for label, name in [("vector", "zvec"), ("history", "history.db")]:
         p = os.path.join(config_dir, name)
         if os.path.exists(p):
             dbs[label] = {"path": p, "bytes": os.path.getsize(p)}
@@ -126,58 +126,23 @@ def _runtime_section() -> dict[str, Any]:
 
 
 def _provider_health_section() -> dict[str, Any]:
+    """Local stack health: is the EmbeddingGemma 2 model present and zvec importable."""
+    out: dict[str, Any] = {"provider": "gemma", "llm": "none (rule-based)"}
     try:
-        from dhee.cli_config import get_api_key, load_config
-        from dhee.provider_defaults import provider_defaults
+        import zvec  # noqa: F401
+
+        out["zvec"] = getattr(zvec, "__version__", "ok")
     except Exception as exc:
-        return {"ok": False, "status": "config_error", "error": f"{type(exc).__name__}: {exc}"}
-
-    config = load_config()
-    provider = str(config.get("provider") or "nvidia").strip().lower()
-    defaults = provider_defaults(provider)
-    model = str(config.get("llm_model") or defaults.get("llm_model") or "").strip()
-    if provider != "nvidia":
-        return {
-            "ok": None,
-            "status": "not_implemented",
-            "provider": provider,
-            "model": model,
-        }
-
-    api_key = get_api_key(provider)
-    if not api_key:
-        return {
-            "ok": False,
-            "status": "missing_api_key",
-            "provider": provider,
-            "model": model,
-            "required_env": defaults.get("env_var"),
-        }
-
+        return {"ok": False, "status": "zvec_missing", "error": str(exc), **out}
     try:
-        from dhee.llms.nvidia import NvidiaLLM
+        from dhee.embeddings.embeddinggemma import EmbeddingGemmaEmbedder
 
-        llm = NvidiaLLM(
-            {
-                "api_key": api_key,
-                "model": model,
-                "temperature": 0,
-                "max_tokens": 2,
-                "timeout": 8,
-                "max_retries": 0,
-                "app_retries": 1,
-            }
-        )
-        return llm.ping()
+        emb = EmbeddingGemmaEmbedder({})
+        v = emb.embed("health check")
+        out.update(ok=True, status="ready", dims=len(v))
     except Exception as exc:
-        return {
-            "ok": False,
-            "status": "unavailable",
-            "provider": provider,
-            "model": model,
-            "error_type": type(exc).__name__,
-            "error": str(exc),
-        }
+        out.update(ok=False, status="embedder_unavailable", error=f"{type(exc).__name__}: {exc}")
+    return out
 
 
 def _context_section() -> dict[str, Any]:

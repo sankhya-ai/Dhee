@@ -6,6 +6,7 @@ FullMemory.search() becomes a thin delegation wrapper.
 
 from __future__ import annotations
 
+import os
 import logging
 import re
 from datetime import date
@@ -40,6 +41,7 @@ QUALITY_BOOST_MARGIN = 0.05
 #: KEYWORD_BOOST / (r + 1). Small: it settles near-ties between memories about
 #: as close in meaning (the deploy file over the Dockerfile), not meaning itself.
 KEYWORD_BOOST = 0.1
+FUSION_WEIGHT = float(os.environ.get("DHEE_FUSION_WEIGHT", "0.3"))
 
 
 class SearchPipeline:
@@ -397,8 +399,13 @@ class SearchPipeline:
             combined *= quality_multiplier
 
             keyword_rank = (vr.payload or {}).get("keyword_rank")
-            if isinstance(keyword_rank, int):
-                combined *= 1 + KEYWORD_BOOST / (keyword_rank + 1)
+            fusion_score = (vr.payload or {}).get("fusion_score")
+            if isinstance(fusion_score, (int, float)):
+                # zvec's own RRF/weighted fusion of vector + BM25, 0..1.
+                combined *= 1 + FUSION_WEIGHT * float(fusion_score)
+            else:
+                if isinstance(keyword_rank, int):
+                    combined *= 1 + KEYWORD_BOOST / (keyword_rank + 1)
 
             # EchoMem: Apply echo-based re-ranking boost
             echo_boost = 0.0

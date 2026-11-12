@@ -315,6 +315,32 @@ class MemoryScope(str, Enum):
     GLOBAL = "global"
 
 
+def _rule_based_facts(messages: List[Dict[str, Any]], metadata: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """One memory per sentence of each user/assistant message. No LLM.
+
+    Questions and very short fragments are skipped; assistant turns are kept only
+    when they are not questions. The facts are stored as user-provided so they
+    are not capped as low confidence.
+    """
+    import re
+
+    facts: List[Dict[str, Any]] = []
+    for msg in messages:
+        role = msg.get("role")
+        content = str(msg.get("content") or "").strip()
+        if role == "system" or not content:
+            continue
+        for sentence in re.split(r"(?<=[.!?])\s+|\n+", content):
+            sentence = sentence.strip()
+            if len(sentence.split()) < 3 or sentence.endswith("?"):
+                continue
+            meta = dict(metadata)
+            meta["role"] = role
+            meta["user_provided"] = True
+            facts.append({"content": sentence, "metadata": meta})
+    return facts
+
+
 class FullMemory(SmartMemory, SceneProfileMixin):
     """Full-featured Memory class with orchestration, cognition, and subsystems.
 
@@ -1001,6 +1027,9 @@ class FullMemory(SmartMemory, SceneProfileMixin):
                 includes=includes,
                 excludes=excludes,
             )
+            if not memories_to_add:
+                # No LLM (Dhee 8): split each non-system message into sentences by rule.
+                memories_to_add = _rule_based_facts(messages_list, processed_metadata)
         else:
             memories_to_add = []
             for msg in messages_list:

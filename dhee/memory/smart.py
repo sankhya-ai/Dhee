@@ -2,7 +2,7 @@
 
 Extends CoreMemory with LLM-powered features: echo encoding for stronger
 retention, dynamic category organization, and knowledge graph entity linking.
-Requires an LLM provider (Gemini, OpenAI, Ollama) for full functionality.
+Works without an LLM (rule-based); no provider needed.
 
 Processors are lazily initialized — only created on first use.
 """
