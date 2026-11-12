@@ -53,6 +53,7 @@ def smart_config():
     )
     config.scene = SceneConfig(enable_scenes=False, use_llm_summarization=False)
     config.skill = SkillConfig(enable_skills=True, enable_mining=False)
+    config.profile.enable_profiles = False
     return config
 
 
@@ -63,4 +64,5 @@ def full_config():
     config = smart_config()
     config.scene = SceneConfig(enable_scenes=True, use_llm_summarization=False)
     config.skill = SkillConfig(enable_skills=True, enable_mining=True)
+    config.profile.enable_profiles = True
     return config

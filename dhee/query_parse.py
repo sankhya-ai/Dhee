@@ -74,12 +74,12 @@ def _n(word: str) -> Optional[int]:
     return int(word) if word.isdigit() else _NUM.get(word.lower())
 
 
-def parse_query(query: str, now: Optional[datetime] = None, strip_scaffold: bool = False) -> ParsedQuery:
+def parse_query(query: str, now: Optional[datetime] = None, strip_scaffold: bool = True) -> ParsedQuery:
     """Split ``query`` into text and a created-at range.
 
-    Only the date phrase is removed by default. ``strip_scaffold=True`` also drops
-    question scaffolding ("what did I decide about"); that shortens the text sent to
-    the embedder and measured worse in a real-model check, so it is off.
+    The date phrase is removed. ``strip_scaffold`` (default) also drops
+    question scaffolding ("what did I decide about", "where is the") so stop words do
+    not flood BM25; the real-model regression test for exact file names needs it.
     """
     now = now or datetime.now().astimezone()
     tz = now.tzinfo or timezone.utc

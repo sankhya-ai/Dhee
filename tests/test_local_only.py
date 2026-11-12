@@ -15,7 +15,7 @@ def _d(ts):
 
 
 def test_decide_last_week():
-    p = parse_query("what did I decide about pricing last week", NOW, strip_scaffold=True)
+    p = parse_query("what did I decide about pricing last week", NOW)
     assert p.text == "pricing"
     assert (_d(p.created_from), _d(p.created_to)) == ("2026-11-02", "2026-11-09")
     assert p.filters == {"created_ts": {"gte": p.created_from, "lt": p.created_to}}
@@ -32,18 +32,18 @@ def test_decide_last_week():
     ],
 )
 def test_dates(q, text, start):
-    p = parse_query(q, NOW, strip_scaffold=True)
+    p = parse_query(q, NOW)
     assert p.text == text
     assert _d(p.created_from) == start
 
 
-def test_default_keeps_the_question_words():
-    p = parse_query("what did I decide about pricing last week", NOW)
+def test_scaffold_can_be_kept():
+    p = parse_query("what did I decide about pricing last week", NOW, strip_scaffold=False)
     assert p.text == "what did I decide about pricing"
 
 
 def test_no_date_leaves_query_alone():
-    p = parse_query("what's the wifi password", NOW, strip_scaffold=True)
+    p = parse_query("what's the wifi password", NOW)
     assert p.filters == {} and p.text == "wifi password"
     assert parse_query("my mother in law may be late", NOW).filters == {}
 
