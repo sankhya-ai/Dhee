@@ -36,7 +36,9 @@ def _fill(store: ZvecStore) -> None:
     )
 
 
-def test_word_hits_join_the_meaning_hits_with_their_true_similarity(tmp_path):
+def test_word_hits_join_the_meaning_hits_with_their_true_similarity(tmp_path, monkeypatch):
+    # DHEE_FUSION=none keeps the 7.x BM25-rank path; rrf (default) is tested in test_local_only.py.
+    monkeypatch.setattr("dhee.vector_stores.zvec_store.FUSION_MODE", "none")
     store = _store(tmp_path)
     _fill(store)
     assert store.keyword_index
