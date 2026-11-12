@@ -74,8 +74,13 @@ def _n(word: str) -> Optional[int]:
     return int(word) if word.isdigit() else _NUM.get(word.lower())
 
 
-def parse_query(query: str, now: Optional[datetime] = None) -> ParsedQuery:
-    """Split ``query`` into topic text and a created-at range."""
+def parse_query(query: str, now: Optional[datetime] = None, strip_scaffold: bool = False) -> ParsedQuery:
+    """Split ``query`` into text and a created-at range.
+
+    Only the date phrase is removed by default. ``strip_scaffold=True`` also drops
+    question scaffolding ("what did I decide about"); that shortens the text sent to
+    the embedder and measured worse in a real-model check, so it is off.
+    """
     now = now or datetime.now().astimezone()
     tz = now.tzinfo or timezone.utc
     today = _day(now)
@@ -134,8 +139,8 @@ def parse_query(query: str, now: Optional[datetime] = None) -> ParsedQuery:
     if matched:
         text = re.sub(r"\s+(?:from|in|on|during|since|at|of|for)$", "", text, flags=re.I).strip()
     text = re.sub(r"^(what|who|where|when|how)'s\b", r"\1 is", text, flags=re.I)
-    stripped = _LEAD.sub("", text, count=1)
-    stripped = _LEAD2.sub("", stripped, count=1)
+    stripped = _LEAD.sub("", text, count=1) if strip_scaffold else text
+    stripped = _LEAD2.sub("", stripped, count=1) if strip_scaffold else stripped
     stripped = re.sub(r"\s+", " ", stripped).strip(" ?.,!;:-")
     # Keep the original if stripping left nothing useful.
     final = stripped if len(stripped) >= 2 else text or query.strip()

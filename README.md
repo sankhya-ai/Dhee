@@ -59,22 +59,24 @@ dhee init https://github.com/org/repo.git
 
 Folders that have not run `dhee init` stay vanilla in Codex and Claude Code.
 
-### Fully local, no API key
+### Local only, no API key, no LLM
 
-Dhee runs with no provider at all: EmbeddingGemma 2 (Google DeepMind's
-embedding model, its 270M text part) on your CPU for vectors, and no LLM.
+Dhee 8 has one setup. EmbeddingGemma 2 (Google DeepMind's embedding model, its 270M
+text part) on your CPU for meaning, and zvec for storage, BM25 and fusion. Nothing
+else to install or configure. See [docs/local-only.md](docs/local-only.md).
 
 ```bash
-pip install 'dhee[gemma,zvec]'
+pip install dhee
 dhee models download gemma      # 314 MB, once; otherwise it downloads on first use
 ```
 
 ```python
 from dhee import Dhee
 
-memory = Dhee(provider="gemma")
+memory = Dhee()
 memory.remember("The project runs its tests with `make test`.")
 memory.recall("which command runs the test suite")
+memory.recall("what did I decide about the release last week")   # dates become a filter, by rules
 ```
 
 The model lives in `~/.cache/dhee/models` (set `DHEE_MODELS_DIR` to move it).
@@ -142,20 +144,8 @@ That story gives the model anticipation. The prior is advisory, never bossy: exp
 
 ## Retrieval That Actually Ranks
 
-Dhee can run model-free, but the production retrieval path is built for serious agent work:
-
-```bash
-python3.11 -m pip install "dhee[nvidia,zvec,mcp]"
-dhee key set nvidia
-```
-
-Current high-quality stack:
-
-- Embedder: `nvidia/llama-nemotron-embed-vl-1b-v2`
-- Reranker: `nvidia/llama-3.2-nv-rerankqa-1b-v2`
-- Vector backend: `zvec` through `dhee-accel`
-- Routine narrative rollups: `google/gemma-4-31b-it`
-- Series-level strategic rollups: `moonshotai/kimi-k2.6`
+Dhee 8 retrieval is local: EmbeddingGemma 2 vectors and BM25 words fused by zvec (RRF),
+HNSW index, and date ranges parsed from the query by rules. No reranker model, no LLM.
 
 Deterministic filters still go first: secrets, private scenes, contradicted cards, superseded cards, and code-mutation proof gates cannot be talked around by a high similarity score.
 
@@ -412,14 +402,14 @@ Team governance, hosted dashboards, org policy, and managed source connectors ca
 ## Develop
 
 ```bash
-python3.11 -m pip install -e ".[dev,nvidia,zvec,mcp]"
+python3.11 -m pip install -e ".[dev,mcp]"
 pytest
 ```
 
 Focused release checks:
 
 ```bash
-python -m pytest tests/test_narrative_scene_intelligence.py tests/test_mcp_tools_slim.py tests/test_scene.py tests/test_temporal_scenes.py tests/test_reranker_defaults.py tests/test_nvidia_embedder.py -q
+python -m pytest tests/test_narrative_scene_intelligence.py tests/test_mcp_tools_slim.py tests/test_scene.py tests/test_temporal_scenes.py tests/test_local_only.py -q
 python -m build
 python -m twine check dist/*
 ```

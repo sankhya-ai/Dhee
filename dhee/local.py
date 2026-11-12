@@ -134,7 +134,7 @@ def local_memory_config(
         ),
         graph=KnowledgeGraphConfig(enable_graph=True, use_llm_extraction=False),
         scene=SceneConfig(use_llm_summarization=False),
-        profile=ProfileConfig(enable_profiles=False, use_llm_extraction=False),
+        profile=ProfileConfig(enable_profiles=True, use_llm_extraction=False),
         enrichment=EnrichmentConfig(enable_unified=False),
         rerank=RerankConfig(enable_rerank=False),
     )

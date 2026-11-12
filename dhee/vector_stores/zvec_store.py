@@ -91,9 +91,15 @@ def _build_filter_string(filters: Dict[str, Any]) -> Optional[str]:
             continue
         if isinstance(value, dict):
             # Range filter, e.g. {"created_ts": {"gte": 1700000000, "lt": 1700600000}}
-            for op, sym in (("gte", ">="), ("gt", ">"), ("lte", "<="), ("lt", "<")):
-                if op in value and isinstance(value[op], (int, float)):
-                    parts.append(f"{key} {sym} {int(value[op])}")
+            # Derived nodes (echo/keyword vectors) carry no date (created_ts = 0). They
+            # pass here and are judged on their memory's date after the lookup.
+            bounds = [
+                f"{key} {sym} {int(value[op])}"
+                for op, sym in (("gte", ">="), ("gt", ">"), ("lte", "<="), ("lt", "<"))
+                if op in value and isinstance(value[op], (int, float))
+            ]
+            if bounds:
+                parts.append("(" + " AND ".join(bounds) + f" OR {key} = 0)")
         elif isinstance(value, str):
             parts.append(f"{key} = '{value}'")
         elif isinstance(value, (int, float)):

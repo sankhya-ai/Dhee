@@ -1,7 +1,7 @@
 """Dhee compact MCP server. Compiled state + pointer-backed tools.
 
-Install: pip install dhee[openai,mcp]
-Config:  export OPENAI_API_KEY=sk-...
+Install: pip install dhee[mcp]
+Config:  none (local EmbeddingGemma 2 + zvec, no key)
 Run:     dhee-mcp
 
 Core tools:

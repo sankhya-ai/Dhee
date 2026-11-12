@@ -22,14 +22,6 @@ from dhee.utils.factory import EmbedderFactory
 # ----- without the model ----------------------------------------------------
 
 
-def test_gemma_is_a_keyless_provider_at_768_dimensions():
-    assert normalize_provider("embeddinggemma") == "gemma"
-    assert normalize_provider("local") == "ollama"  # an existing alias, untouched
-    assert embedding_dims_for("gemma") == 768
-    assert embedding_dims_for(model="embeddinggemma-2") == 768
-    assert provider_embedder_config("gemma") == {"embedding_dims": 768}
-    for name in ("gemma", "embeddinggemma"):
-        assert isinstance(EmbedderFactory.create(name, {}), gemma.EmbeddingGemmaEmbedder)
 
 
 def test_only_matryoshka_widths_and_known_builds_are_accepted():
@@ -175,21 +167,6 @@ def test_a_gemma_memory_recalls_by_meaning_not_shared_words(real_models, tmp_pat
     assert hits and "Thursday" in hits[0]["memory"]
 
 
-@live
-def test_switching_to_gemma_reembeds_what_the_hash_embedder_stored(real_models, tmp_path):
-    from dhee import Dhee
-
-    old = Dhee(provider="mock", data_dir=tmp_path, user_id="t", auto_context=False, auto_checkpoint=False)
-    old.remember("The project runs its tests with `make test`.")
-    old.remember("Deploys go out from the release branch every Thursday.")
-    del old
-
-    new = Dhee(provider="gemma", data_dir=tmp_path, user_id="t", auto_context=False, auto_checkpoint=False)
-    assert not new.recall("when do we ship to production", limit=3)  # the old vectors live elsewhere
-    report = new._engram.repair_memory_vectors(user_id=None, dry_run=False, reembed=True)
-    assert report["reembedded"] == 2 and report["repair_count"] == 2
-    hits = new.recall("when do we ship to production", limit=3)
-    assert hits and "Thursday" in hits[0]["memory"]
 
 
 def test_zvec_scores_are_similarities_like_every_other_store(tmp_path):

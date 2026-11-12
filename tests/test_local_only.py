@@ -15,7 +15,7 @@ def _d(ts):
 
 
 def test_decide_last_week():
-    p = parse_query("what did I decide about pricing last week", NOW)
+    p = parse_query("what did I decide about pricing last week", NOW, strip_scaffold=True)
     assert p.text == "pricing"
     assert (_d(p.created_from), _d(p.created_to)) == ("2026-11-02", "2026-11-09")
     assert p.filters == {"created_ts": {"gte": p.created_from, "lt": p.created_to}}
@@ -32,13 +32,18 @@ def test_decide_last_week():
     ],
 )
 def test_dates(q, text, start):
-    p = parse_query(q, NOW)
+    p = parse_query(q, NOW, strip_scaffold=True)
     assert p.text == text
     assert _d(p.created_from) == start
 
 
+def test_default_keeps_the_question_words():
+    p = parse_query("what did I decide about pricing last week", NOW)
+    assert p.text == "what did I decide about pricing"
+
+
 def test_no_date_leaves_query_alone():
-    p = parse_query("what's the wifi password", NOW)
+    p = parse_query("what's the wifi password", NOW, strip_scaffold=True)
     assert p.filters == {} and p.text == "wifi password"
     assert parse_query("my mother in law may be late", NOW).filters == {}
 
@@ -86,3 +91,35 @@ def test_dhee_works_with_no_key_no_llm(tmp_path, monkeypatch):
     d.remember("The office wifi password is on the fridge")
     out = d.recall("what did I decide about pricing", limit=3)
     assert out and "price" in out[0]["memory"].lower()
+
+
+def test_local_config_has_no_llm_and_768_dims(tmp_path):
+    from dhee.local import local_memory_config
+
+    cfg = local_memory_config(tmp_path, collection_name="c")
+    assert cfg.llm.provider == "mock"
+    assert cfg.embedder.provider in ("embeddinggemma", "gemma")
+    assert cfg.embedding_model_dims == 768
+    assert cfg.vector_store.provider == "zvec"
+    assert cfg.graph.use_llm_extraction is False and cfg.scene.use_llm_summarization is False
+    assert cfg.enrichment.enable_unified is False
+
+
+def test_infer_true_without_llm_splits_sentences(tmp_path):
+    from dhee.simple import Engram
+
+    e = Engram(provider="mock", data_dir=str(tmp_path))
+    r = e.add([{"role": "user", "content": "I moved to Lucknow in 2024. I prefer dark mode. Why?"}], user_id="u", infer=True)
+    assert len(r["results"]) == 2
+
+
+def test_date_filter_end_to_end_keeps_derived_nodes(tmp_path):
+    from dhee.simple import Engram
+
+    e = Engram(provider="mock", data_dir=str(tmp_path))
+    e.add("We decided to price the Pro plan at 49 dollars", user_id="u")
+    now = int(time.time())
+    today = {"created_ts": {"gte": now - 3600, "lt": now + 3600}}
+    past = {"created_ts": {"gte": now - 86400 * 10, "lt": now - 86400 * 3}}
+    assert e.search("pricing decision", user_id="u", filters=today)
+    assert e.search("pricing decision", user_id="u", filters=past) == []
