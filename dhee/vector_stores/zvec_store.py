@@ -28,7 +28,41 @@ from dhee.vector_stores.base import MemoryResult, VectorStoreBase
 logger = logging.getLogger(__name__)
 
 # Promoted scalar fields stored natively in zvec for efficient filtering
-_PROMOTED_FIELDS = {"user_id", "agent_id"}
+_PROMOTED_FIELDS = {"user_id", "agent_id", "created_ts"}
+#: Epoch-seconds scalar promoted from the payload so date ranges run inside zvec.
+_TS_FIELD_NAME = "created_ts"
+
+# HNSW tuning. zvec's own defaults (m=50, ef_construction=500, query ef=300) are
+# sized for millions of vectors; for a personal store these are measured faster
+# with no recall loss (see docs/local-only.md and benchmarks/local_recall).
+HNSW_M = int(os.environ.get("DHEE_HNSW_M", "24"))
+HNSW_EF_CONSTRUCTION = int(os.environ.get("DHEE_HNSW_EF_CONSTRUCTION", "200"))
+HNSW_EF_SEARCH = int(os.environ.get("DHEE_HNSW_EF_SEARCH", "100"))
+#: Fusion of vector + BM25 inside zvec: "rrf" (default), "weighted", or "none".
+FUSION_MODE = os.environ.get("DHEE_FUSION", "rrf")
+RRF_RANK_CONSTANT = 60
+#: Fold new vectors into the HNSW graph once this many writes are pending.
+OPTIMIZE_EVERY = int(os.environ.get("DHEE_OPTIMIZE_EVERY", "200"))
+
+
+def _payload_ts(payload: Dict[str, Any]) -> int:
+    """Epoch seconds of a memory payload (created_at / timestamp), 0 if unknown."""
+    from datetime import datetime, timezone
+
+    for key in ("created_at", "timestamp", "updated_at"):
+        value = payload.get(key)
+        if value in (None, ""):
+            continue
+        if isinstance(value, (int, float)):
+            return int(value)
+        try:
+            dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            return int(dt.timestamp())
+        except Exception:
+            continue
+    return 0
 
 _VECTOR_FIELD_NAME = "embedding"
 _TEXT_FIELD_NAME = "text"
@@ -55,7 +89,12 @@ def _build_filter_string(filters: Dict[str, Any]) -> Optional[str]:
     for key, value in filters.items():
         if key not in _PROMOTED_FIELDS:
             continue
-        if isinstance(value, str):
+        if isinstance(value, dict):
+            # Range filter, e.g. {"created_ts": {"gte": 1700000000, "lt": 1700600000}}
+            for op, sym in (("gte", ">="), ("gt", ">"), ("lte", "<="), ("lt", "<")):
+                if op in value and isinstance(value[op], (int, float)):
+                    parts.append(f"{key} {sym} {int(value[op])}")
+        elif isinstance(value, str):
             parts.append(f"{key} = '{value}'")
         elif isinstance(value, (int, float)):
             parts.append(f"{key} = {value}")
@@ -153,6 +192,7 @@ class ZvecStore(VectorStoreBase):
 
         self._lock = threading.RLock()
         self._closed = False
+        self._unindexed = 0  # writes since the last optimize()
         #: Whether the collection has the BM25 text index (see the module doc).
         self.keyword_index = False
 
@@ -174,7 +214,7 @@ class ZvecStore(VectorStoreBase):
         except Exception:
             col = None
         if col is not None:
-            if not self._has_text_field(col):
+            if not self._has_text_field(col) or not self._has_field(col, _TS_FIELD_NAME):
                 col = self._rebuild_with_text(col, name, vector_size)
             self.keyword_index = self._has_text_field(col)
             return col
@@ -197,6 +237,12 @@ class ZvecStore(VectorStoreBase):
                 zvec.FieldSchema("agent_id", zvec.DataType.STRING),
                 zvec.FieldSchema("payload_json", zvec.DataType.STRING),
                 zvec.FieldSchema(
+                    _TS_FIELD_NAME,
+                    zvec.DataType.INT64,
+                    nullable=True,
+                    index_param=zvec.InvertIndexParam(enable_range_optimization=True),
+                ),
+                zvec.FieldSchema(
                     _TEXT_FIELD_NAME,
                     zvec.DataType.STRING,
                     nullable=True,
@@ -208,9 +254,18 @@ class ZvecStore(VectorStoreBase):
                 _VECTOR_FIELD_NAME,
                 data_type=zvec.DataType.VECTOR_FP32,
                 dimension=vector_size,
-                index_param=zvec.HnswIndexParam(metric_type=zvec.MetricType.COSINE),
+                index_param=zvec.HnswIndexParam(
+                    metric_type=zvec.MetricType.COSINE, m=HNSW_M, ef_construction=HNSW_EF_CONSTRUCTION
+                ),
             ),
         )
+
+    @staticmethod
+    def _has_field(col: Any, name: str) -> bool:
+        try:
+            return any(f.name == name for f in col.schema.fields)
+        except Exception:
+            return False
 
     @staticmethod
     def _has_text_field(col: Any) -> bool:
@@ -253,6 +308,7 @@ class ZvecStore(VectorStoreBase):
                                 "agent_id": str(fields.get("agent_id") or ""),
                                 "payload_json": str(fields.get("payload_json") or "{}"),
                                 _TEXT_FIELD_NAME: _node_text(payload),
+                                _TS_FIELD_NAME: _payload_ts(payload),
                             },
                         )
                     )
@@ -320,9 +376,11 @@ class ZvecStore(VectorStoreBase):
                 }
                 if self.keyword_index:
                     fields[_TEXT_FIELD_NAME] = _node_text(payload)
+                fields[_TS_FIELD_NAME] = _payload_ts(payload)
                 doc = self._zvec.Doc(id=vector_id, vectors={_VECTOR_FIELD_NAME: vector}, fields=fields)
                 docs.append(doc)
 
+            self._unindexed += len(docs)
             try:
                 self._collection.upsert(docs)
             except Exception:
@@ -345,6 +403,12 @@ class ZvecStore(VectorStoreBase):
         limit: int = 5,
         filters: Optional[Dict[str, Any]] = None,
     ) -> List[MemoryResult]:
+        """Nearest nodes by cosine, fused with BM25 by zvec when ``query`` is given.
+
+        ``MemoryResult.score`` is always the true cosine similarity. With fusion on,
+        the order and ``payload["fusion_score"]`` (RRF or weighted, normalised to
+        0..1) and ``payload["keyword_rank"]`` come from one zvec hybrid query.
+        """
         self._check_open()
 
         has_non_promoted = filters and any(
@@ -353,14 +417,17 @@ class ZvecStore(VectorStoreBase):
         fetch_limit = limit * 3 if has_non_promoted else limit
 
         zvec_filter = _build_filter_string(filters) if filters else None
+        z = self._zvec
+        if self._unindexed >= OPTIMIZE_EVERY:
+            self.optimize()
+        hybrid = bool(query and query.strip() and self.keyword_index and FUSION_MODE in ("rrf", "weighted"))
 
         with self._lock:
             try:
-                vq = self._zvec.Query(field_name=_VECTOR_FIELD_NAME, vector=vectors)
-                kwargs: Dict[str, Any] = {
-                    "queries": vq,
-                    "topk": fetch_limit,
-                }
+                vq = z.Query(
+                    field_name=_VECTOR_FIELD_NAME, vector=vectors, param=z.HnswQueryParam(ef=HNSW_EF_SEARCH)
+                ) 
+                kwargs: Dict[str, Any] = {"queries": vq, "topk": fetch_limit}
                 if zvec_filter:
                     kwargs["filter"] = zvec_filter
                 raw_results = self._collection.query(**kwargs)
@@ -386,8 +453,92 @@ class ZvecStore(VectorStoreBase):
             )
         results = results[:limit]
         if query and query.strip() and self.keyword_index:
-            results = self._with_keyword_hits(results, query, vectors, fetch_limit, zvec_filter, filters if has_non_promoted else None, limit)
+            if hybrid:
+                results = self._fused(results, query, vectors, fetch_limit, zvec_filter, filters if has_non_promoted else None, limit)
+            else:
+                results = self._with_keyword_hits(results, query, vectors, fetch_limit, zvec_filter, filters if has_non_promoted else None, limit)
         return results
+
+    def _fused(
+        self,
+        results: List[MemoryResult],
+        query: str,
+        vector: List[float],
+        fetch_limit: int,
+        zvec_filter: Optional[str],
+        payload_filters: Optional[Dict[str, Any]],
+        limit: int,
+    ) -> List[MemoryResult]:
+        """Order by zvec's own RRF/weighted fusion of the vector and BM25 queries."""
+        z = self._zvec
+        if FUSION_MODE == "weighted":
+            reranker = z.WeightedReRanker(weights={_VECTOR_FIELD_NAME: 0.7, _TEXT_FIELD_NAME: 0.3})
+        else:
+            reranker = z.RrfReRanker(rank_constant=RRF_RANK_CONSTANT)
+        with self._lock:
+            try:
+                queries = [
+                    z.Query(field_name=_VECTOR_FIELD_NAME, vector=vector, param=z.HnswQueryParam(ef=HNSW_EF_SEARCH)),
+                    z.Query(field_name=_TEXT_FIELD_NAME, fts=z.Fts(match_string=query)),
+                ]
+                kwargs: Dict[str, Any] = {"queries": queries, "topk": max(fetch_limit, limit), "reranker": reranker}
+                if zvec_filter:
+                    kwargs["filter"] = zvec_filter
+                hits = list(self._collection.query(**kwargs))
+            except Exception as e:
+                logger.debug("zvec fused search skipped: %s", e)
+                return self._with_keyword_hits(results, query, vector, fetch_limit, zvec_filter, payload_filters, limit)
+        if not hits:
+            return results
+        cos = {r.id: r for r in results}
+        top = max((float(_doc_score(h)) for h in hits), default=0.0) or 1.0
+        fused: List[MemoryResult] = []
+        missing: List[tuple] = []
+        for rank, doc in enumerate(hits):
+            payload = _payload_from_doc(doc)
+            if payload_filters and not matches_filters(payload, payload_filters):
+                continue
+            node_id = str(_doc_field(doc, "uuid", _doc_id(doc)))
+            extra = {"fusion_score": float(_doc_score(doc)) / top, "fusion_rank": rank}
+            known = cos.get(node_id)
+            if known is not None:
+                known.payload = {**(known.payload or payload), **extra}
+                fused.append(known)
+            else:
+                missing.append((node_id, payload, extra))
+        if missing:
+            with self._lock:
+                try:
+                    fetched = self._collection.fetch([m[0] for m in missing]) or {}
+                except Exception:
+                    fetched = {}
+            for node_id, payload, extra in missing:
+                doc = fetched.get(node_id)
+                stored = _doc_vectors(doc).get(_VECTOR_FIELD_NAME) if doc is not None else None
+                if stored is None and isinstance(doc, dict):
+                    stored = doc.get(_VECTOR_FIELD_NAME)
+                if stored is None:
+                    continue
+                fused.append(MemoryResult(id=node_id, score=_cosine(vector, list(stored)), payload={**payload, **extra}))
+        # Vector-only nodes the hybrid query dropped keep their place at the end.
+        seen = {r.id for r in fused}
+        fused.extend(r for r in results if r.id not in seen)
+        return fused[: max(limit, 1) * 2]
+
+    def optimize(self) -> None:
+        """Build the HNSW index over everything written so far.
+
+        zvec keeps fresh vectors in a flat buffer that is scanned linearly until
+        ``optimize()`` folds them into the graph. Dhee calls this after bulk writes
+        and on close so reads stay fast.
+        """
+        self._check_open()
+        with self._lock:
+            try:
+                self._collection.optimize()
+                self._unindexed = 0
+            except Exception as e:
+                logger.debug("zvec optimize skipped: %s", e)
 
     def _with_keyword_hits(
         self,
@@ -494,6 +645,7 @@ class ZvecStore(VectorStoreBase):
                 }
                 if self.keyword_index:
                     fields[_TEXT_FIELD_NAME] = _node_text(old_payload)
+                fields[_TS_FIELD_NAME] = _payload_ts(old_payload)
                 doc = self._zvec.Doc(id=vector_id, vectors={_VECTOR_FIELD_NAME: use_vector}, fields=fields)
                 self._collection.upsert(doc)
                 self._collection.flush()

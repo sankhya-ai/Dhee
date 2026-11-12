@@ -12,7 +12,7 @@ from dhee.provider_defaults import (
     DEFAULT_PROVIDER,
     PROVIDER_DEFAULTS,
     provider_defaults,
-)
+)  # PROVIDER_DEFAULTS stays importable for older callers
 
 
 class _DynamicPath:
@@ -52,7 +52,6 @@ def get_default_config() -> Dict[str, Any]:
     return {
         "version": "1",
         "provider": DEFAULT_PROVIDER,
-        "llm_model": defaults["llm_model"],
         "embedder_model": defaults["embedder_model"],
         "embedding_dims": defaults["embedding_dims"],
         "vector_store": {
@@ -111,28 +110,8 @@ def save_config(config: Dict[str, Any]) -> None:
 
 
 def get_api_key(provider: str) -> Optional[str]:
-    """Read the API key for the given provider.
-
-    Environment variables win for backward compatibility. If none are
-    set, fall back to Dhee's encrypted local secret store.
-    """
-    defaults = provider_defaults(provider)
-    env_var = defaults.get("env_var")
-    if env_var:
-        key = os.environ.get(env_var)
-        if key:
-            return key
-    for alt in defaults.get("alt_env_vars", []):
-        key = os.environ.get(alt)
-        if key:
-            return key
-    try:
-        from dhee.secret_store import get_api_key as get_secret_api_key
-
-        key, _source, _env_var = get_secret_api_key(provider)
-        return key
-    except Exception:
-        return None
+    """Dhee 8 uses no API key. Kept so older imports keep working; always None."""
+    return None
 
 
 def _history_embedding_dims(config_dir: str) -> Optional[int]:
@@ -247,10 +226,6 @@ def _resolve_vector_store_config(
         elif target_zvec_dims == embedding_dims:
             vector_config["collection_name"] = target_collection_name
             vector_config["embedding_model_dims"] = embedding_dims
-    elif provider == "sqlite_vec":
-        vector_config["path"] = str(
-            vector_config.get("path") or os.path.join(config_dir, "sqlite_vec.db")
-        )
     else:
         raise RuntimeError(f"Unsupported persistent vector store provider: {provider}")
 
@@ -258,82 +233,16 @@ def _resolve_vector_store_config(
 
 
 def get_memory_instance(config: Optional[Dict[str, Any]] = None):
-    """Build a Memory instance from CLI config."""
+    """Build the local Memory instance (EmbeddingGemma 2 + zvec, no LLM)."""
+    from dhee.local import local_memory_config, vector_collection_for
     from dhee.memory.main import FullMemory
-    from dhee.configs.base import (
-        MemoryConfig,
-        VectorStoreConfig,
-        LLMConfig,
-        EmbedderConfig,
-        FadeMemConfig,
-    )
 
-    if config is None:
-        config = load_config()
-
-    provider = config.get("provider", DEFAULT_PROVIDER)
-    defaults = provider_defaults(provider)
     config_dir = get_config_dir()
-    existing_embedding_dims = _history_embedding_dims(config_dir)
-    preserve_existing_dims = bool(config.get("preserve_existing_embedding_dims", False))
-
-    api_key = get_api_key(provider)
-    if not api_key and provider != "ollama":
-        if existing_embedding_dims:
-            runtime_provider = "mock"
-        else:
-            env_var = defaults["env_var"]
-            raise RuntimeError(
-                f"No API key found. Set {env_var} environment variable.\n"
-                f"  export {env_var}=your-key-here"
-            )
-    else:
-        runtime_provider = provider
-
-    llm_model = config.get("llm_model", defaults["llm_model"])
-    embedder_model = config.get("embedder_model", defaults["embedder_model"])
-    configured_embedding_dims = int(config.get("embedding_dims", defaults["embedding_dims"]))
-
-    embedding_dims = int(
-        existing_embedding_dims
-        if preserve_existing_dims and existing_embedding_dims
-        else configured_embedding_dims
-    )
-    embedder_provider = provider
-    if (
-        runtime_provider == "mock"
-        or (
-            preserve_existing_dims
-            and existing_embedding_dims
-            and existing_embedding_dims != configured_embedding_dims
+    collection = str((config or load_config()).get("collection_name") or DEFAULT_COLLECTION)
+    return FullMemory(
+        local_memory_config(
+            config_dir,
+            collection_name=collection,
+            vector_collection=vector_collection_for(config_dir, collection),
         )
-    ):
-        embedder_provider = "simple"
-
-    llm_cfg = (
-        {}
-        if runtime_provider == "mock"
-        else {"model": llm_model, "temperature": 0.1, "max_tokens": 1024}
     )
-    embedder_cfg = (
-        {"embedding_dims": embedding_dims}
-        if embedder_provider == "simple"
-        else {"model": embedder_model, "embedding_dims": embedding_dims}
-    )
-    if api_key:
-        llm_cfg["api_key"] = api_key
-        if embedder_provider != "simple":
-            embedder_cfg["api_key"] = api_key
-
-    history_db_path = os.path.join(config_dir, "history.db")
-
-    memory_config = MemoryConfig(
-        vector_store=_resolve_vector_store_config(config, config_dir, embedding_dims),
-        llm=LLMConfig(provider=runtime_provider, config=llm_cfg),
-        embedder=EmbedderConfig(provider=embedder_provider, config=embedder_cfg),
-        history_db_path=history_db_path,
-        embedding_model_dims=embedding_dims,
-        fade=FadeMemConfig(enable_forgetting=True),
-    )
-
-    return FullMemory(memory_config)

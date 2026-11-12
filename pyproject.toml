@@ -4,10 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dhee"
-version = "7.6.0"
+version = "8.0.0"
 description = "Dhee - world memory layer and context compiler for AI agents"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
 authors = [
@@ -18,8 +18,6 @@ classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Developers",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.9",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
@@ -38,18 +36,17 @@ dependencies = [
     "tree-sitter-python>=0.23.6,<0.26",
     "tree-sitter-javascript>=0.23.1,<0.26",
     "tree-sitter-typescript>=0.23.2,<0.26",
+    # Dhee 8 is local only: EmbeddingGemma 2 (ONNX) + zvec are the base install.
+    "onnxruntime>=1.20",
+    "tokenizers>=0.20",
+    "numpy>=1.24",
+    "zvec>=0.8.0",
 ]
 
 [project.optional-dependencies]
-# LLM / embedding providers (install what you use)
-gemini = ["google-genai>=1.0.0"]
-openai = ["openai>=1.0.0"]
 elevenlabs = ["elevenlabs>=2.49.0"]
-ollama = ["ollama>=0.4.0"]
 # Internal providers (not documented, still functional)
-nvidia = ["openai>=1.0.0"]
-zvec = ["zvec>=0.7.0; python_version >= '3.11'"]
-sqlite_vec = ["sqlite-vec>=0.1.1"]
+zvec = []  # compatibility alias: zvec is a base dependency in Dhee 8
 # Causal-scene graph projection. Kuzu ships no cp314+ wheels (upstream
 # development stopped), so the marker keeps installs from attempting a
 # source build on newer Pythons.
@@ -63,7 +60,7 @@ swe = [
 # Local Qwen stack (CPU-native, zero API cost)
 local = ["llama-cpp-python>=0.3", "sentence-transformers>=3.0"]
 # EmbeddingGemma 2 (text) on onnxruntime: Dhee's keyless local embedder (provider "gemma").
-gemma = ["onnxruntime>=1.20", "tokenizers>=0.20", "numpy>=1.24"]
+gemma = []  # compatibility alias: EmbeddingGemma 2 is in the base install in Dhee 8
 # Integrations
 # `mcp>=1.0.0` requires Python 3.10+, while Dhee's core package supports 3.9.
 mcp = ["mcp>=1.0.0; python_version >= '3.10'"]
@@ -76,17 +73,9 @@ benchmarks = ["huggingface_hub>=0.24.0"]
 edge = ["onnxruntime>=1.16"]
 # Training (QLoRA fine-tuning)
 training = ["unsloth", "datasets>=2.0", "trl>=0.7", "peft>=0.6"]
-app = [
-    "openai>=1.0.0",
-    "google-genai>=1.0.0",
-    "ollama>=0.4.0",
-]
+app = ["fastapi>=0.100.0", "uvicorn>=0.20.0", "httpx>=0.25.0"]
 all = [
-    "google-genai>=1.0.0",
-    "openai>=1.0.0",
     "elevenlabs>=2.49.0",
-    "ollama>=0.4.0",
-    "zvec>=0.7.0; python_version >= '3.11'",
     "mcp>=1.0.0; python_version >= '3.10'",
     "fastapi>=0.100.0",
     "uvicorn>=0.20.0",
@@ -99,7 +88,6 @@ all = [
 dev = [
     "pytest>=7.0.0",
     "pytest-asyncio>=0.23.0",
-    "openai>=1.0.0",
     "huggingface_hub>=0.24.0",
     "build>=1.0.0",
     "twine>=5.0.0",

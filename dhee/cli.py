@@ -61,176 +61,39 @@ def _get_db():
 
 
 def _get_vector_store():
-    """Direct vector-store handle for commands that should not require model credentials."""
-    from dhee.cli_config import (
-        DEFAULT_PROVIDER,
-        PROVIDER_DEFAULTS,
-        _history_embedding_dims,
-        _resolve_vector_store_config,
-        get_config_dir,
-        load_config,
-    )
+    """Direct vector-store handle for commands that do not need the embedder."""
+    from dhee.cli_config import _resolve_vector_store_config, get_config_dir, load_config
+    from dhee.provider_defaults import LOCAL_EMBEDDING_DIMS
     from dhee.utils.factory import VectorStoreFactory
 
     config = load_config()
-    config_dir = get_config_dir()
-    provider = str(config.get("provider") or DEFAULT_PROVIDER).strip().lower()
-    defaults = PROVIDER_DEFAULTS.get(provider, PROVIDER_DEFAULTS[DEFAULT_PROVIDER])
-    existing_embedding_dims = _history_embedding_dims(config_dir)
-    preserve_existing_dims = bool(config.get("preserve_existing_embedding_dims", False))
-    configured_embedding_dims = int(config.get("embedding_dims", defaults["embedding_dims"]))
-    embedding_dims = int(
-        existing_embedding_dims
-        if preserve_existing_dims and existing_embedding_dims
-        else configured_embedding_dims
-    )
-    vector_config = _resolve_vector_store_config(config, config_dir, embedding_dims)
+    vector_config = _resolve_vector_store_config(config, get_config_dir(), LOCAL_EMBEDDING_DIMS)
     return VectorStoreFactory.create(vector_config.provider, vector_config.config)
 
 
 def _get_model_free_memory(*, persistent_vectors: bool = False):
-    """Local FullMemory runtime for read/repair commands that must never need API keys."""
+    """Local FullMemory for read and repair commands. No key, no LLM.
+
+    With ``persistent_vectors`` it opens the real zvec collection with the
+    EmbeddingGemma 2 embedder (needed to re-embed); otherwise it uses hash
+    vectors in memory so read-only commands never load the model.
+    """
     from dhee.cli_config import get_config_dir
-    from dhee.cli_config import load_config
-    from dhee.configs.base import (
-        EmbedderConfig,
-        FadeMemConfig,
-        LLMConfig,
-        MemoryConfig,
-        VectorStoreConfig,
-    )
+    from dhee.local import local_memory_config, vector_collection_for
     from dhee.memory.main import FullMemory
+    from dhee.provider_defaults import DEFAULT_COLLECTION
 
     config_dir = get_config_dir()
-
-    def _history_embedding_dims() -> Optional[int]:
-        import sqlite3
-
-        history_path = os.path.join(config_dir, "history.db")
-        if not os.path.exists(history_path):
-            return None
-        try:
-            conn = sqlite3.connect(history_path)
-            try:
-                rows = conn.execute(
-                    """
-                    SELECT embedding
-                    FROM memories
-                    WHERE tombstone = 0
-                      AND embedding IS NOT NULL
-                      AND embedding != ''
-                    LIMIT 200
-                    """
-                ).fetchall()
-            finally:
-                conn.close()
-        except Exception:
-            return None
-        counts: Dict[int, int] = {}
-        for (raw_embedding,) in rows:
-            try:
-                parsed = json.loads(raw_embedding) if isinstance(raw_embedding, str) else raw_embedding
-            except Exception:
-                continue
-            if isinstance(parsed, list) and parsed:
-                counts[len(parsed)] = counts.get(len(parsed), 0) + 1
-        if not counts:
-            return None
-        return max(counts.items(), key=lambda item: item[1])[0]
-
-    vector_config = VectorStoreConfig(provider="memory", config={"vector_size": 384})
-    embedding_dims = 384
     if persistent_vectors:
-        from pathlib import Path
-        from dhee.provider_defaults import (
-            DEFAULT_COLLECTION,
-            DEFAULT_PROVIDER,
-            embedding_dims_for,
-        )
-        from dhee.simple import _existing_sqlite_vec_dims
-
-        config = load_config()
-        history_dims = _history_embedding_dims()
-        provider = str(config.get("provider") or DEFAULT_PROVIDER).strip().lower()
-        embedder_model = config.get("embedder_model")
-        preserve_existing_dims = bool(config.get("preserve_existing_embedding_dims", False))
-        configured_vector = config.get("vector_store")
-        if isinstance(configured_vector, dict):
-            vector_provider = str(configured_vector.get("provider") or "").strip().lower()
-            vector_provider_config = dict(configured_vector.get("config") or {})
-        else:
-            vector_provider = str(
-                config.get("vector_store_provider")
-                or config.get("vector_provider")
-                or ""
-            ).strip().lower()
-            vector_provider_config = dict(config.get("vector_store_config") or {})
-
-        zvec_path = Path(vector_provider_config.get("path") or Path(config_dir) / "zvec")
-        sqlite_path = Path(vector_provider_config.get("path") or Path(config_dir) / "sqlite_vec.db")
-        if not vector_provider:
-            if zvec_path.exists():
-                vector_provider = "zvec"
-            elif sqlite_path.exists():
-                vector_provider = "sqlite_vec"
-            else:
-                # Dhee's current production default is zvec; fall back to
-                # sqlite-vec only when an existing sqlite DB is discovered.
-                vector_provider = "zvec"
-
-        configured_embedding_dims = int(
-            vector_provider_config.get("embedding_model_dims")
-            or vector_provider_config.get("vector_size")
-            or vector_provider_config.get("embedding_dims")
-            or config.get("embedding_dims")
-            or embedding_dims_for(provider=provider, model=embedder_model)
-        )
-        embedding_dims = int(
-            history_dims
-            if preserve_existing_dims and history_dims
-            else configured_embedding_dims
-        )
-
-        if vector_provider == "zvec":
-            collection_name = str(vector_provider_config.get("collection_name") or DEFAULT_COLLECTION)
-            vector_config = VectorStoreConfig(
-                provider="zvec",
-                config={
-                    "path": str(zvec_path),
-                    "collection_name": collection_name,
-                    "embedding_model_dims": embedding_dims,
-                },
+        return FullMemory(
+            local_memory_config(
+                config_dir,
+                collection_name=DEFAULT_COLLECTION,
+                vector_collection=vector_collection_for(config_dir, DEFAULT_COLLECTION),
             )
-        elif vector_provider == "sqlite_vec":
-            collection_name = str(vector_provider_config.get("collection_name") or DEFAULT_COLLECTION)
-            existing_dims = _existing_sqlite_vec_dims(sqlite_path, collection_name)
-            if existing_dims is None and collection_name != "dhee_memories":
-                fallback_dims = _existing_sqlite_vec_dims(sqlite_path, "dhee_memories")
-                if fallback_dims is not None:
-                    collection_name = "dhee_memories"
-                    existing_dims = fallback_dims
-            if preserve_existing_dims and not history_dims and existing_dims:
-                embedding_dims = int(existing_dims)
-            vector_config = VectorStoreConfig(
-                provider="sqlite_vec",
-                config={
-                    "path": str(sqlite_path),
-                    "collection_name": collection_name,
-                    "embedding_model_dims": embedding_dims,
-                },
-            )
-        else:
-            raise RuntimeError(f"Unsupported persistent vector store provider: {vector_provider}")
-
+        )
     return FullMemory(
-        MemoryConfig(
-            vector_store=vector_config,
-            llm=LLMConfig(provider="mock", config={}),
-            embedder=EmbedderConfig(provider="simple", config={"embedding_dims": embedding_dims}),
-            history_db_path=os.path.join(config_dir, "history.db"),
-            embedding_model_dims=embedding_dims,
-            fade=FadeMemConfig(enable_forgetting=True),
-        )
+        local_memory_config(config_dir, collection_name=DEFAULT_COLLECTION, embedder="mock", in_memory=True)
     )
 
 

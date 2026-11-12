@@ -62,8 +62,6 @@ from dhee.configs.base import (
 )
 from dhee.provider_defaults import (
     DEFAULT_COLLECTION,
-    DEFAULT_NVIDIA_EMBEDDER_MODEL,
-    DEFAULT_NVIDIA_LLM_MODEL,
     EMBEDDING_DIMS_BY_MODEL,
     embedding_dims_for,
 )
@@ -197,157 +195,48 @@ def _history_embedding_dims(history_db_path: str) -> Optional[int]:
 
 
 def get_memory_instance() -> FullMemory:
-    """Create and return a configured FullMemory instance for the MCP server."""
-    from dhee.cli_config import get_api_key, load_config
+    """Create and return the local FullMemory instance for the MCP server.
+
+    EmbeddingGemma 2 + zvec, persistent, no key and no LLM. A store from an
+    earlier release that holds vectors of another size is left alone and a
+    fresh collection is used beside it (see ``dhee.local.vector_collection_for``).
+    """
+    from dhee.cli_config import load_config
+    from dhee.local import local_memory_config, vector_collection_for
 
     config_json = load_config()
-    nvidia_key = get_api_key("nvidia")
-    openai_key = get_api_key("openai")
-    gemini_key = get_api_key("gemini")
 
     def _env(key: str, default: str = "") -> str:
         """Read DHEE_ env var with FADEM_ fallback for backward compat."""
         return os.environ.get(f"DHEE_{key}") or os.environ.get(f"FADEM_{key}") or default
 
     from dhee.configs.base import _dhee_data_dir
+
+    data_dir = _dhee_data_dir()
     configured_vector = config_json.get("vector_store") if isinstance(config_json, dict) else {}
     configured_vector_config = (
-        dict(configured_vector.get("config") or {})
-        if isinstance(configured_vector, dict)
-        else {}
+        dict(configured_vector.get("config") or {}) if isinstance(configured_vector, dict) else {}
     )
-    vec_db_path = _env("VEC_DB_PATH") or os.path.join(_dhee_data_dir(), "zvec")
-    collection = _env(
-        "COLLECTION",
-        str(configured_vector_config.get("collection_name") or DEFAULT_COLLECTION),
+    collection = _env("COLLECTION", str(configured_vector_config.get("collection_name") or DEFAULT_COLLECTION))
+    config = local_memory_config(
+        data_dir,
+        collection_name=collection,
+        vector_collection=vector_collection_for(data_dir, collection),
+        enable_decay=_env("ENABLE_FORGETTING", "true").lower() == "true",
     )
-    history_db_path = _env("HISTORY_DB") or os.path.join(_dhee_data_dir(), "history.db")
-    existing_embedding_dims = _history_embedding_dims(history_db_path)
-    preserve_existing_dims = bool(config_json.get("preserve_existing_embedding_dims", False))
-
-    provider_embedding_dims = embedding_dims_for("nvidia")
-    if nvidia_key:
-        embedder_model = _env(
-            "EMBEDDER_MODEL",
-            str(config_json.get("embedder_model") or DEFAULT_NVIDIA_EMBEDDER_MODEL),
-        )
-        provider_embedding_dims = _get_embedding_dims_for_model(embedder_model, "nvidia")
-        embedding_dims = int(
-            existing_embedding_dims
-            if preserve_existing_dims and existing_embedding_dims
-            else provider_embedding_dims
-        )
-        llm_config = LLMConfig(
-            provider="nvidia",
-            config={
-                "model": _env("LLM_MODEL", str(config_json.get("llm_model") or DEFAULT_NVIDIA_LLM_MODEL)),
-                "temperature": 0.2, "max_tokens": 4096, "api_key": nvidia_key,
-            }
-        )
-        use_simple_embedder = bool(
-            preserve_existing_dims
-            and existing_embedding_dims
-            and existing_embedding_dims != provider_embedding_dims
-        )
-        embedder_config = EmbedderConfig(
-            provider="simple" if use_simple_embedder else "nvidia",
-            config=(
-                {"embedding_dims": embedding_dims}
-                if use_simple_embedder
-                else {
-                    "model": embedder_model,
-                    "api_key": nvidia_key,
-                    "embedding_dims": embedding_dims,
-                }
-            ),
-        )
-    elif openai_key:
-        embedder_model = _env("EMBEDDER_MODEL", "text-embedding-3-small")
-        provider_embedding_dims = _get_embedding_dims_for_model(embedder_model, "openai")
-        embedding_dims = int(existing_embedding_dims or provider_embedding_dims)
-        llm_config = LLMConfig(
-            provider="openai",
-            config={
-                "model": _env("LLM_MODEL", "gpt-4o-mini"),
-                "temperature": 0.1, "max_tokens": 1024, "api_key": openai_key,
-            }
-        )
-        embedder_config = EmbedderConfig(
-            provider="simple" if existing_embedding_dims and existing_embedding_dims != provider_embedding_dims else "openai",
-            config=(
-                {"embedding_dims": embedding_dims}
-                if existing_embedding_dims and existing_embedding_dims != provider_embedding_dims
-                else {"model": embedder_model, "api_key": openai_key}
-            ),
-        )
-    elif gemini_key:
-        embedder_model = _env("EMBEDDER_MODEL", "gemini-embedding-001")
-        provider_embedding_dims = _get_embedding_dims_for_model(embedder_model, "gemini")
-        embedding_dims = int(existing_embedding_dims or provider_embedding_dims)
-        llm_config = LLMConfig(
-            provider="gemini",
-            config={
-                "model": _env("LLM_MODEL", "gemini-2.0-flash"),
-                "temperature": 0.1, "max_tokens": 1024, "api_key": gemini_key,
-            }
-        )
-        embedder_config = EmbedderConfig(
-            provider="simple" if existing_embedding_dims and existing_embedding_dims != provider_embedding_dims else "gemini",
-            config=(
-                {"embedding_dims": embedding_dims}
-                if existing_embedding_dims and existing_embedding_dims != provider_embedding_dims
-                else {"model": embedder_model, "api_key": gemini_key}
-            ),
-        )
-    else:
-        embedding_dims = int(
-            existing_embedding_dims
-            if preserve_existing_dims and existing_embedding_dims
-            else provider_embedding_dims
-        )
-        llm_config = LLMConfig(provider="mock", config={})
-        embedder_config = EmbedderConfig(
-            provider="simple", config={"embedding_dims": embedding_dims},
-        )
-
-    # Use in-memory vector store for simple embedder (no persistent storage needed)
-    if embedder_config.provider == "simple" and not existing_embedding_dims:
-        vector_store_config = VectorStoreConfig(
-            provider="memory",
-            config={
-                "collection_name": collection,
-                "embedding_model_dims": embedding_dims,
-            },
-        )
-    else:
-        vector_store_config = VectorStoreConfig(
-            provider="zvec",
-            config={
-                "path": vec_db_path,
-                "collection_name": collection,
-                "embedding_model_dims": embedding_dims,
-            },
-        )
-
-    fade_config = FadeMemConfig(
+    config.fade = FadeMemConfig(
         enable_forgetting=_env("ENABLE_FORGETTING", "true").lower() == "true",
         sml_decay_rate=float(_env("SML_DECAY_RATE", "0.15")),
         lml_decay_rate=float(_env("LML_DECAY_RATE", "0.02")),
     )
-
-    config = MemoryConfig(
-        vector_store=vector_store_config,
-        llm=llm_config,
-        embedder=embedder_config,
-        history_db_path=history_db_path,
-        embedding_model_dims=embedding_dims,
-        fade=fade_config,
-    )
-    if hasattr(config, "enrichment"):
-        config.enrichment.defer_enrichment = True
-        config.enrichment.enable_unified = True
-
+    custom_history = _env("HISTORY_DB")
+    if custom_history:
+        config.history_db_path = custom_history
+    custom_vec = _env("VEC_DB_PATH")
+    if custom_vec:
+        config.vector_store.config["path"] = custom_vec
     return FullMemory(config)
+
 
 
 # Global instances (lazy)
