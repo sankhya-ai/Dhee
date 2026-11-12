@@ -1,0 +1,416 @@
+{
+  "by_kind": {
+    "all": {
+      "n": 150,
+      "r@1": 0.5,
+      "r@3": 0.633,
+      "r@5": 0.667,
+      "mrr": 0.57
+    },
+    "lex": {
+      "n": 54,
+      "r@1": 0.667,
+      "r@3": 0.704,
+      "r@5": 0.722,
+      "mrr": 0.684
+    },
+    "mix": {
+      "n": 21,
+      "r@1": 0.905,
+      "r@3": 0.905,
+      "r@5": 0.905,
+      "mrr": 0.905
+    },
+    "sem": {
+      "n": 75,
+      "r@1": 0.267,
+      "r@3": 0.507,
+      "r@5": 0.56,
+      "mrr": 0.394
+    }
+  },
+  "latency_ms_p50": 350.3,
+  "latency_ms_p95": 374.5,
+  "misses": [
+    {
+      "q": "which airline does he usually take",
+      "kind": "sem",
+      "rank": 2
+    },
+    {
+      "q": "any food he must avoid",
+      "kind": "sem",
+      "rank": 7
+    },
+    {
+      "q": "when should I plan something for my father",
+      "kind": "sem",
+      "rank": 7
+    },
+    {
+      "q": "how does he take his caffeine",
+      "kind": "sem",
+      "rank": 2
+    },
+    {
+      "q": "when does the travel document run out",
+      "kind": "sem",
+      "rank": 0
+    },
+    {
+      "q": "how is the house payment made",
+      "kind": "sem",
+      "rank": 3
+    },
+    {
+      "q": "who is his sibling and where is she",
+      "kind": "sem",
+      "rank": 2
+    },
+    {
+      "q": "what typeface does he code in",
+      "kind": "sem",
+      "rank": 2
+    },
+    {
+      "q": "how should I contact him casually",
+      "kind": "sem",
+      "rank": 0
+    },
+    {
+      "q": "what portable audio device does he have",
+      "kind": "sem",
+      "rank": 2
+    },
+    {
+      "q": "what is his blood type",
+      "kind": "sem",
+      "rank": 0
+    },
+    {
+      "q": "last blood donation",
+      "kind": "mix",
+      "rank": 0
+    },
+    {
+      "q": "how do we release to production",
+      "kind": "sem",
+      "rank": 0
+    },
+    {
+      "q": "how do I wipe and recreate the app storage",
+      "kind": "sem",
+      "rank": 4
+    },
+    {
+      "q": "how do I verify search ordering still works",
+      "kind": "sem",
+      "rank": 0
+    },
+    {
+      "q": "test_recall_ranking",
+      "kind": "lex",
+      "rank": 0
+    },
+    {
+      "q": "where is the database address configured",
+      "kind": "sem",
+      "rank": 0
+    },
+    {
+      "q": "CHOTU_DB_URL",
+      "kind": "lex",
+      "rank": 0
+    },
+    {
+      "q": "how do I move a branch after the parent was squash merged",
+      "kind": "sem",
+      "rank": 0
+    },
+    {
+      "q": "rebase --onto",
+      "kind": "lex",
+      "rank": 0
+    },
+    {
+      "q": "why is the laptop loud when embedding",
+      "kind": "sem",
+      "rank": 7
+    },
+    {
+      "q": "where does the speech assistant run in the cluster",
+      "kind": "sem",
+      "rank": 0
+    },
+    {
+      "q": "vagent-api",
+      "kind": "lex",
+      "rank": 0
+    },
+    {
+      "q": "which command line tools does he set up on a new Mac",
+      "kind": "sem",
+      "rank": 0
+    },
+    {
+      "q": "ripgrep",
+      "kind": "lex",
+      "rank": 0
+    },
+    {
+      "q": "where is the interpreter environment for the app",
+      "kind": "sem",
+      "rank": 0
+    },
+    {
+      "q": "chotu312",
+      "kind": "lex",
+      "rank": 0
+    },
+    {
+      "q": "how do I compile the web UI",
+      "kind": "sem",
+      "rank": 2
+    },
+    {
+      "q": "where are crash reporting credentials kept",
+      "kind": "sem",
+      "rank": 5
+    },
+    {
+      "q": "what to do when the vector database is locked",
+      "kind": "sem",
+      "rank": 3
+    },
+    {
+      "q": "who runs product design",
+      "kind": "sem",
+      "rank": 0
+    },
+    {
+      "q": "priya@sankhya.example",
+      "kind": "lex",
+      "rank": 0
+    },
+    {
+      "q": "who do I contact about a chargeback",
+      "kind": "sem",
+      "rank": 10
+    },
+    {
+      "q": "which doctor looks after the teeth",
+      "kind": "sem",
+      "rank": 0
+    },
+    {
+      "q": "Smile Care",
+      "kind": "lex",
+      "rank": 0
+    },
+    {
+      "q": "what does the backer want to see and when",
+      "kind": "sem",
+      "rank": 0
+    },
+    {
+      "q": "Karan",
+      "kind": "lex",
+      "rank": 4
+    },
+    {
+      "q": "who is joining us as a trainee",
+      "kind": "sem",
+      "rank": 0
+    },
+    {
+      "q": "who did the home electrical work",
+      "kind": "sem",
+      "rank": 2
+    },
+    {
+      "q": "Sunita",
+      "kind": "lex",
+      "rank": 3
+    },
+    {
+      "q": "who is the contractor for cluster problems",
+      "kind": "sem",
+      "rank": 0
+    },
+    {
+      "q": "who owns a cake shop he knows",
+      "kind": "sem",
+      "rank": 0
+    },
+    {
+      "q": "Crumb & Co",
+      "kind": "lex",
+      "rank": 0
+    },
+    {
+      "q": "when do we look at the roadmap each week",
+      "kind": "sem",
+      "rank": 0
+    },
+    {
+      "q": "when does he leave for the southern trip",
+      "kind": "sem",
+      "rank": 0
+    },
+    {
+      "q": "6E 2087",
+      "kind": "lex",
+      "rank": 0
+    },
+    {
+      "q": "when must the apartment agreement be extended",
+      "kind": "sem",
+      "rank": 4
+    },
+    {
+      "q": "what government payment is coming in winter",
+      "kind": "sem",
+      "rank": 0
+    },
+    {
+      "q": "advance tax",
+      "kind": "mix",
+      "rank": 0
+    },
+    {
+      "q": "how do I join the morning team sync",
+      "kind": "sem",
+      "rank": 0
+    },
+    {
+      "q": "how much did cloud hosting cost recently",
+      "kind": "sem",
+      "rank": 0
+    },
+    {
+      "q": "where is the startup showcase",
+      "kind": "sem",
+      "rank": 2
+    },
+    {
+      "q": "how much is the medical cover per year",
+      "kind": "sem",
+      "rank": 0
+    },
+    {
+      "q": "Niva Bupa",
+      "kind": "lex",
+      "rank": 0
+    },
+    {
+      "q": "what hardware limits do we design for",
+      "kind": "sem",
+      "rank": 2
+    },
+    {
+      "q": "what did we conclude about ranking vendors",
+      "kind": "sem",
+      "rank": 2
+    },
+    {
+      "q": "what subscription cost works best for learners",
+      "kind": "sem",
+      "rank": 3
+    },
+    {
+      "q": "why did the document viewer fall over",
+      "kind": "sem",
+      "rank": 0
+    },
+    {
+      "q": "Bug 4412",
+      "kind": "lex",
+      "rank": 0
+    },
+    {
+      "q": "in what order are macOS permissions requested",
+      "kind": "sem",
+      "rank": 3
+    },
+    {
+      "q": "what is the rule about the open source legal assistant repo",
+      "kind": "sem",
+      "rank": 0
+    },
+    {
+      "q": "AGPL",
+      "kind": "lex",
+      "rank": 0
+    },
+    {
+      "q": "does the vector database support M1 Macs",
+      "kind": "sem",
+      "rank": 3
+    },
+    {
+      "q": "where does he leave the car at work",
+      "kind": "sem",
+      "rank": 9
+    },
+    {
+      "q": "what do we usually buy at the market",
+      "kind": "sem",
+      "rank": 3
+    },
+    {
+      "q": "who do I ring when the appliance breaks",
+      "kind": "sem",
+      "rank": 0
+    },
+    {
+      "q": "which subscriptions does he split with his sister",
+      "kind": "sem",
+      "rank": 0
+    },
+    {
+      "q": "Spotify Family",
+      "kind": "lex",
+      "rank": 0
+    },
+    {
+      "q": "what footwear does he jog in",
+      "kind": "sem",
+      "rank": 2
+    },
+    {
+      "q": "Pegasus",
+      "kind": "lex",
+      "rank": 3
+    },
+    {
+      "q": "who do we call if something happens to him",
+      "kind": "sem",
+      "rank": 0
+    },
+    {
+      "q": "what is he reading",
+      "kind": "sem",
+      "rank": 5
+    },
+    {
+      "q": "how does he want his afternoon chai",
+      "kind": "sem",
+      "rank": 0
+    },
+    {
+      "q": "Ramu",
+      "kind": "lex",
+      "rank": 0
+    },
+    {
+      "q": "when does the reading membership lapse",
+      "kind": "sem",
+      "rank": 2
+    }
+  ],
+  "label": "old-7.6.0",
+  "distractors": 400,
+  "memories": 475,
+  "questions": 150,
+  "build_seconds": 951.2
+}

@@ -1,0 +1,321 @@
+{
+  "by_kind": {
+    "all": {
+      "n": 150,
+      "r@1": 0.627,
+      "r@3": 0.82,
+      "r@5": 0.867,
+      "mrr": 0.73
+    },
+    "lex": {
+      "n": 54,
+      "r@1": 0.889,
+      "r@3": 0.963,
+      "r@5": 1.0,
+      "mrr": 0.926
+    },
+    "mix": {
+      "n": 21,
+      "r@1": 1.0,
+      "r@3": 1.0,
+      "r@5": 1.0,
+      "mrr": 1.0
+    },
+    "sem": {
+      "n": 75,
+      "r@1": 0.333,
+      "r@3": 0.667,
+      "r@5": 0.733,
+      "mrr": 0.514
+    }
+  },
+  "latency_ms_p50": 451.8,
+  "latency_ms_p95": 1025.8,
+  "misses": [
+    {
+      "q": "which airline does he usually take",
+      "kind": "sem",
+      "rank": 2
+    },
+    {
+      "q": "any food he must avoid",
+      "kind": "sem",
+      "rank": 8
+    },
+    {
+      "q": "when should I plan something for my father",
+      "kind": "sem",
+      "rank": 4
+    },
+    {
+      "q": "how does he take his caffeine",
+      "kind": "sem",
+      "rank": 2
+    },
+    {
+      "q": "when does the travel document run out",
+      "kind": "sem",
+      "rank": 0
+    },
+    {
+      "q": "how is the house payment made",
+      "kind": "sem",
+      "rank": 4
+    },
+    {
+      "q": "who is his sibling and where is she",
+      "kind": "sem",
+      "rank": 2
+    },
+    {
+      "q": "what typeface does he code in",
+      "kind": "sem",
+      "rank": 2
+    },
+    {
+      "q": "which bank gets his pay",
+      "kind": "sem",
+      "rank": 2
+    },
+    {
+      "q": "how is the family rice pudding made",
+      "kind": "sem",
+      "rank": 2
+    },
+    {
+      "q": "how should I contact him casually",
+      "kind": "sem",
+      "rank": 0
+    },
+    {
+      "q": "what portable audio device does he have",
+      "kind": "sem",
+      "rank": 3
+    },
+    {
+      "q": "how do we release to production",
+      "kind": "sem",
+      "rank": 0
+    },
+    {
+      "q": "how do I wipe and recreate the app storage",
+      "kind": "sem",
+      "rank": 4
+    },
+    {
+      "q": "how do I log in to the test environment",
+      "kind": "sem",
+      "rank": 2
+    },
+    {
+      "q": "where is the database address configured",
+      "kind": "sem",
+      "rank": 2
+    },
+    {
+      "q": "CHOTU_DB_URL",
+      "kind": "lex",
+      "rank": 3
+    },
+    {
+      "q": "why is the laptop loud when embedding",
+      "kind": "sem",
+      "rank": 7
+    },
+    {
+      "q": "where is the interpreter environment for the app",
+      "kind": "sem",
+      "rank": 6
+    },
+    {
+      "q": "chotu312",
+      "kind": "lex",
+      "rank": 3
+    },
+    {
+      "q": "how do I compile the web UI",
+      "kind": "sem",
+      "rank": 2
+    },
+    {
+      "q": "where are crash reporting credentials kept",
+      "kind": "sem",
+      "rank": 7
+    },
+    {
+      "q": "what to do when the vector database is locked",
+      "kind": "sem",
+      "rank": 3
+    },
+    {
+      "q": "who runs product design",
+      "kind": "sem",
+      "rank": 2
+    },
+    {
+      "q": "who do I contact about a chargeback",
+      "kind": "sem",
+      "rank": 9
+    },
+    {
+      "q": "what does the backer want to see and when",
+      "kind": "sem",
+      "rank": 0
+    },
+    {
+      "q": "Karan",
+      "kind": "lex",
+      "rank": 4
+    },
+    {
+      "q": "who is joining us as a trainee",
+      "kind": "sem",
+      "rank": 0
+    },
+    {
+      "q": "who did the home electrical work",
+      "kind": "sem",
+      "rank": 3
+    },
+    {
+      "q": "Sunita",
+      "kind": "lex",
+      "rank": 3
+    },
+    {
+      "q": "who is the contractor for cluster problems",
+      "kind": "sem",
+      "rank": 0
+    },
+    {
+      "q": "when do we look at the roadmap each week",
+      "kind": "sem",
+      "rank": 0
+    },
+    {
+      "q": "when does he leave for the southern trip",
+      "kind": "sem",
+      "rank": 0
+    },
+    {
+      "q": "when must the apartment agreement be extended",
+      "kind": "sem",
+      "rank": 5
+    },
+    {
+      "q": "what government payment is coming in winter",
+      "kind": "sem",
+      "rank": 3
+    },
+    {
+      "q": "how do I join the morning team sync",
+      "kind": "sem",
+      "rank": 0
+    },
+    {
+      "q": "how much did cloud hosting cost recently",
+      "kind": "sem",
+      "rank": 0
+    },
+    {
+      "q": "where is the startup showcase",
+      "kind": "sem",
+      "rank": 2
+    },
+    {
+      "q": "how much is the medical cover per year",
+      "kind": "sem",
+      "rank": 3
+    },
+    {
+      "q": "when is the pay discussion",
+      "kind": "sem",
+      "rank": 2
+    },
+    {
+      "q": "what hardware limits do we design for",
+      "kind": "sem",
+      "rank": 2
+    },
+    {
+      "q": "what did we conclude about ranking vendors",
+      "kind": "sem",
+      "rank": 2
+    },
+    {
+      "q": "what subscription cost works best for learners",
+      "kind": "sem",
+      "rank": 4
+    },
+    {
+      "q": "in what order are macOS permissions requested",
+      "kind": "sem",
+      "rank": 3
+    },
+    {
+      "q": "does the vector database support M1 Macs",
+      "kind": "sem",
+      "rank": 3
+    },
+    {
+      "q": "where does he leave the car at work",
+      "kind": "sem",
+      "rank": 8
+    },
+    {
+      "q": "what do we usually buy at the market",
+      "kind": "sem",
+      "rank": 3
+    },
+    {
+      "q": "who do I ring when the appliance breaks",
+      "kind": "sem",
+      "rank": 0
+    },
+    {
+      "q": "which subscriptions does he split with his sister",
+      "kind": "sem",
+      "rank": 2
+    },
+    {
+      "q": "what footwear does he jog in",
+      "kind": "sem",
+      "rank": 2
+    },
+    {
+      "q": "Pegasus",
+      "kind": "lex",
+      "rank": 4
+    },
+    {
+      "q": "who do we call if something happens to him",
+      "kind": "sem",
+      "rank": 0
+    },
+    {
+      "q": "what is he reading",
+      "kind": "sem",
+      "rank": 6
+    },
+    {
+      "q": "how does he want his afternoon chai",
+      "kind": "sem",
+      "rank": 6
+    },
+    {
+      "q": "Ramu",
+      "kind": "lex",
+      "rank": 2
+    },
+    {
+      "q": "when does the reading membership lapse",
+      "kind": "sem",
+      "rank": 2
+    }
+  ],
+  "label": "new-boost",
+  "distractors": 400,
+  "memories": 475,
+  "questions": 150,
+  "build_seconds": 552.3
+}
